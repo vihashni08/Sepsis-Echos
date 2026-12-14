@@ -1,0 +1,10 @@
+pandas
+numpy
+pyarrow
+scikit-learn
+xgboost
+fastapi
+uvicorn[standard]
+reportlab
+pytest
+httpx

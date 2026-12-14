@@ -1,0 +1,81 @@
+{
+ "task": "sepsis (Sepsis-3) diagnosed within the next 6 hours, hourly, ICU adults, PhysioNet/CinC 2019",
+ "data": {
+  "rows": 1529651,
+  "patients": 40014,
+  "septic_patients": 2912,
+  "positive_hour_share": 0.011395409802628181,
+  "held_out_ward_pool": 300
+ },
+ "protocol": "5-fold GroupKFold by patient; Platt calibration on 20% of training patients; alert line matched to NEWS2 >= 5 false alerts per patient-day; 95% CIs from 100 patient bootstraps",
+ "scores": {
+  "Model (vitals + labs)": {
+   "pr_auc": 0.06333569959549422,
+   "roc_auc": 0.8128869746622975,
+   "pr_auc_ci95": [
+    0.05887947957622352,
+    0.06691363551899483
+   ],
+   "roc_auc_ci95": [
+    0.8062623274597325,
+    0.8174599120986994
+   ]
+  },
+  "NEWS2": {
+   "pr_auc": 0.017796441324604638,
+   "roc_auc": 0.614548735039649,
+   "pr_auc_ci95": [
+    0.016830346526875744,
+    0.018693231147058002
+   ],
+   "roc_auc_ci95": [
+    0.6058560087607975,
+    0.622146044364727
+   ]
+  },
+  "qSOFA": {
+   "pr_auc": 0.013818934351790957,
+   "roc_auc": 0.5694234525515299,
+   "pr_auc_ci95": [
+    0.013321128010837421,
+    0.01442999625917464
+   ],
+   "roc_auc_ci95": [
+    0.5611763870625964,
+    0.5763656738400128
+   ]
+  }
+ },
+ "early_warning": {
+  "Model at NEWS2's false-alarm rate": {
+   "septic_patients": 2185,
+   "warned": 1937,
+   "sensitivity": 0.8864988558352402,
+   "median_warning_hours": 12.0,
+   "false_alerts_per_patient_day": 1.1989285103634326
+  },
+  "Model at 0.25 false alerts/day (ward setting)": {
+   "septic_patients": 2185,
+   "warned": 1371,
+   "sensitivity": 0.6274599542334096,
+   "median_warning_hours": 12.0,
+   "false_alerts_per_patient_day": 0.233658394723805
+  },
+  "NEWS2 >= 5": {
+   "septic_patients": 2185,
+   "warned": 1331,
+   "sensitivity": 0.6091533180778032,
+   "median_warning_hours": 10.0,
+   "false_alerts_per_patient_day": 1.2214981856868743
+  },
+  "qSOFA >= 2": {
+   "septic_patients": 2185,
+   "warned": 527,
+   "sensitivity": 0.2411899313501144,
+   "median_warning_hours": 9.0,
+   "false_alerts_per_patient_day": 0.4486577882478105
+  }
+ },
+ "ward_alert_line": 0.02903206755891597,
+ "minutes": 8.2
+}
