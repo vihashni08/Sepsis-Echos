@@ -33,7 +33,9 @@ class AlertAgent(Agent):
                 return
         a = {"id": m["next_id"], "bed": bed, "level": level, "reason": reason, "data": data, "status": "NEW",
              "step": start_step, "notified": LADDER[start_step], "since": time.time(), "created": time.time(),
-             "ward_hour": self.bus.clock_hour, "history": [f"sent to {LADDER[start_step]}"]}
+             "ward_hour": self.bus.clock_hour, "history": [f"sent to {LADDER[start_step]}"],
+             # time from the reading leaving the bedside monitor to this alert existing, in milliseconds
+             "latency_ms": round((time.time() - data["sent_at"]) * 1000, 1) if data.get("sent_at") else None}
         m["next_id"] += 1
         m["open"][str(a["id"])] = a
         self.send("dashboard", "alert", {"alert_id": a["id"], "bed": bed, "level": level, "to": LADDER[start_step]},
@@ -60,6 +62,8 @@ class AlertAgent(Agent):
         elif msg.kind in ("ack", "resolve"):
             a = self.memory["open"].get(str(b["alert_id"]))
             if a:
+                if a["status"] in ("NEW", "ESCALATED") and msg.kind in ("ack", "resolve"):
+                    a["response_s"] = round(time.time() - a["created"], 1)
                 a["status"] = "ACKNOWLEDGED" if msg.kind == "ack" else "RESOLVED"
                 a["history"].append(f"{a['status'].lower()} by {b.get('by', 'staff')}")
                 if msg.kind == "resolve":

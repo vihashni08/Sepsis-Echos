@@ -1,14 +1,21 @@
-"""The web server: serves the dashboard, streams every event over a WebSocket, and takes the dashboard's actions.
+"""The web server.
 
-Actions never change an agent directly. Each one is turned into a message on the bus (or a ward clock control), so the
-agents stay in charge of their own decisions.
+  /ws/device   the bedside monitors stream readings in here (a separate program; see sepsisward/devices)
+  /ws          the dashboard listens here: every agent message, bed update, alert and report, as it happens
+  /api/...     the dashboard's actions. Each one becomes a message on the bus (or a clock control for the devices),
+               so the agents stay in charge of their own decisions.
 
 Run:  .venv/bin/python -m sepsisward.api.app        then open http://localhost:8000
+By default the server also starts the bedside-monitor program as a separate process. Set DEVICES=external to run the
+devices yourself (for example on another computer).
 """
 from __future__ import annotations
 
 import asyncio
+import json
 import os
+import subprocess
+import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -18,10 +25,12 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from sepsisward.agents.bus import Message
-from sepsisward.api.pdf import report_pdf
+from sepsisward.api.pdf import handover_pdf, report_pdf
 from sepsisward.runtime import Runtime
 
-WEB = Path(__file__).resolve().parents[2] / "web"
+ROOT = Path(__file__).resolve().parents[2]
+WEB = ROOT / "web"
+PORT = int(os.environ.get("PORT", 8000))
 rt: Runtime | None = None
 clients: set[asyncio.Queue] = set()
 
@@ -29,10 +38,16 @@ clients: set[asyncio.Queue] = set()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global rt
-    rt = Runtime(beds=int(os.environ.get("BEDS", 8)), seconds_per_hour=float(os.environ.get("SECONDS_PER_HOUR", 3)))
+    rt = Runtime(beds=int(os.environ.get("BEDS", 8)))
     rt.bus.listeners.append(lambda ev: [q.put_nowait(ev) for q in list(clients)])
     await rt.start()
+    devices = None
+    if os.environ.get("DEVICES", "internal") != "external":
+        devices = subprocess.Popen([sys.executable, "-m", "sepsisward.devices.bedside_monitor",
+                                    "--server", f"ws://127.0.0.1:{PORT}/ws/device", "--beds", str(len(rt.beds))], cwd=ROOT)
     yield
+    if devices:
+        devices.terminate()
     await rt.stop()
 
 
@@ -45,6 +60,7 @@ def index():
     return FileResponse(WEB / "index.html")
 
 
+# ---- sockets -------------------------------------------------------------------------------------------------------------
 @app.websocket("/ws")
 async def ws(socket: WebSocket):
     await socket.accept()
@@ -60,10 +76,28 @@ async def ws(socket: WebSocket):
         clients.discard(q)
 
 
+@app.websocket("/ws/device")
+async def device(socket: WebSocket):
+    await socket.accept()
+    gw = rt.gateway
+    gw.device = socket
+    try:
+        await gw.control()                          # tell the devices the current clock settings
+        while True:
+            await gw.from_device(json.loads(await socket.receive_text()))
+    except (WebSocketDisconnect, RuntimeError):
+        pass
+    finally:
+        if gw.device is socket:
+            gw.device = None
+            rt.bus.send_note("devices", "Bedside monitors went offline.")
+            gw.emit_clock()
+
+
 def snapshot() -> dict:
-    return {"hour": rt.ward.hour, "running": rt.ward.running, "seconds_per_hour": rt.ward.seconds_per_hour,
-            "agents": rt.supervisor.status(), "alerts": rt.store.alerts()[:50], "messages": rt.store.messages(150),
-            "alert_line": rt.model.alert_line, "coordinator": rt.supervisor.agents["coordinator"].summary()}
+    return {**rt.gateway.clock(), "agents": rt.supervisor.status(), "alerts": rt.store.alerts()[:200],
+            "messages": rt.store.messages(200), "alert_line": rt.model.alert_line,
+            "coordinator": rt.supervisor.agents["coordinator"].summary(), "reports": rt.store.list_reports(100)}
 
 
 @app.get("/api/state")
@@ -71,6 +105,7 @@ async def state():
     return snapshot()
 
 
+# ---- clock and devices ---------------------------------------------------------------------------------------------------
 class Control(BaseModel):
     action: str                      # play | pause | step | speed
     seconds_per_hour: float | None = None
@@ -78,17 +113,16 @@ class Control(BaseModel):
 
 @app.post("/api/control")
 async def control(c: Control):
-    w = rt.ward
+    gw = rt.gateway
     if c.action == "play":
-        w.running = True
+        await gw.control(running=True)
     elif c.action == "pause":
-        w.running = False
+        await gw.control(running=False)
     elif c.action == "step":
-        await w.step()
-    elif c.action == "speed" and c.seconds_per_hour:
-        w.seconds_per_hour = max(0.5, min(c.seconds_per_hour, 30))
-    rt.bus.emit({"type": "clock", "hour": w.hour, "running": w.running, "seconds_per_hour": w.seconds_per_hour})
-    return {"ok": True}
+        await gw.control(step=True)
+    elif c.action == "speed":
+        await gw.control(seconds_per_hour=c.seconds_per_hour)
+    return gw.clock()
 
 
 class Bedside(BaseModel):
@@ -100,8 +134,14 @@ class Bedside(BaseModel):
 async def bedside(b: Bedside):
     if b.bed not in rt.beds:
         raise HTTPException(404, "no such bed")
-    rt.ward.bedside(b.bed, b.values)
+    rt.gateway.bedside(b.bed, b.values)
     return {"ok": True}
+
+
+# ---- alerts and agents ---------------------------------------------------------------------------------------------------
+@app.get("/api/alerts")
+async def alerts():
+    return rt.store.alerts()
 
 
 @app.post("/api/alerts/{alert_id}/{action}")
@@ -113,6 +153,11 @@ async def alert_action(alert_id: int, action: str):
     return {"ok": True}
 
 
+@app.get("/api/messages")
+async def messages(limit: int = 300):
+    return rt.store.messages(limit)
+
+
 @app.post("/api/agents/{name}/kill")
 async def kill(name: str):
     if name not in rt.supervisor.agents:
@@ -121,6 +166,7 @@ async def kill(name: str):
     return {"ok": True}
 
 
+# ---- reports -------------------------------------------------------------------------------------------------------------
 @app.post("/api/report/{bed}")
 async def request_report(bed: str):
     rt.bus.send(Message(sender="dashboard", to=f"monitor_{bed}", kind="report_request", body={"why": "requested by a doctor"},
@@ -128,43 +174,76 @@ async def request_report(bed: str):
     return {"ok": True}
 
 
-@app.get("/api/report/{bed}")
-async def get_report(bed: str):
+@app.post("/api/handover")
+async def request_handover():
+    rt.bus.send(Message(sender="dashboard", to="care_planner", kind="handover_request", body={"beds": rt.beds},
+                        reason="Shift handover requested."))
+    return {"ok": True}
+
+
+@app.get("/api/reports")
+async def list_reports():
+    return rt.store.list_reports()
+
+
+@app.get("/api/reports/latest/{bed}")
+async def latest(bed: str):
     rep = rt.store.latest_report(bed)
     if not rep:
         raise HTTPException(404, "no report yet")
     return rep
 
 
-@app.get("/api/report/{bed}/pdf")
-async def get_report_pdf(bed: str):
-    rep = rt.store.latest_report(bed)
+@app.get("/api/reports/{report_id}")
+async def get_report(report_id: str):
+    rep = rt.store.report(report_id)
     if not rep:
-        raise HTTPException(404, "no report yet")
-    return Response(report_pdf(rep), media_type="application/pdf",
-                    headers={"Content-Disposition": f'attachment; filename="SBAR_{bed.replace(" ", "")}_h{rep["ward_hour"]}.pdf"'})
+        raise HTTPException(404, "no such report")
+    return rep
+
+
+@app.get("/api/reports/{report_id}/pdf")
+async def get_pdf(report_id: str):
+    rep = rt.store.report(report_id)
+    if not rep:
+        raise HTTPException(404, "no such report")
+    pdf = handover_pdf(rep) if report_id.startswith("H") else report_pdf(rep)
+    return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{report_id}.pdf"'})
 
 
 class Decision(BaseModel):
     agree: bool
     note: str = ""
+    clinician: str = "Doctor on call"
 
 
-@app.post("/api/report/{bed}/decision")
-async def decide(bed: str, d: Decision):
-    rep = rt.store.latest_report(bed)
-    if not rep:
-        raise HTTPException(404, "no report yet")
-    rt.store.save_report(bed, rep["ward_hour"], {k: v for k, v in rep.items() if k != "decision"},
-                         {"agree": d.agree, "note": d.note})
+@app.post("/api/reports/{report_id}/decision")
+async def decide(report_id: str, d: Decision):
+    rep = rt.store.report(report_id)
+    if not rep or report_id.startswith("H"):
+        raise HTTPException(404, "no such patient report")
+    bed = rep["bed"]
+    rt.store.save_report(bed, report_id, {k: v for k, v in rep.items() if k != "decision"},
+                         {"agree": d.agree, "note": d.note, "clinician": d.clinician})
     triggers = rt.supervisor.agents[f"monitor_{bed}"].memory.get("triggers_checked", [])
     rt.bus.send(Message(sender="dashboard", to="coordinator", kind="clinician_decision",
                         body={"bed": bed, "agree": d.agree, "note": d.note, "triggers": triggers[-3:]},
-                        reason=f"Doctor {'accepted' if d.agree else 'overrode'} the report for {bed}"
+                        reason=f"{d.clinician} {'accepted' if d.agree else 'overrode'} report {report_id} for {bed}"
                                f"{': ' + d.note if d.note else ''}."))
     return {"ok": True}
 
 
+# ---- model performance ---------------------------------------------------------------------------------------------------
+@app.get("/api/performance")
+async def performance():
+    out = {}
+    for name in ("model_results", "curves"):
+        p = ROOT / "reports" / f"{name}.json"
+        out[name] = json.loads(p.read_text()) if p.exists() else None
+    out["alert_line"] = rt.model.alert_line
+    return out
+
+
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("PORT", 8000)))
+    uvicorn.run(app, host="127.0.0.1", port=PORT, log_level="warning")

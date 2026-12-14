@@ -8,7 +8,7 @@ import pandas as pd
 
 from sepsisward.agents import alert_agent as AA
 from sepsisward.agents.bus import Bus, Message
-from sepsisward.agents.care_planner import CarePlanner, news2_band, partial_sofa
+from sepsisward.agents.care_planner import CarePlanner, news2_band, sofa_table, ward_status
 from sepsisward.agents.coordinator import Coordinator
 from sepsisward.agents.store import Store
 from sepsisward.agents.supervisor import Supervisor
@@ -46,8 +46,18 @@ def test_news2_bands_match_rcp_chart():
 
 
 def test_partial_sofa():
-    s = partial_sofa({"Platelets": 90, "Creatinine": 2.5, "Bilirubin_total": 0.8, "MAP": 60})
-    assert s["parts"] == {"coagulation (platelets)": 2, "liver (bilirubin)": 0, "kidney (creatinine)": 2, "circulation (MAP)": 1}
+    s = sofa_table({"Platelets": 90, "Creatinine": 2.5, "Bilirubin_total": 0.8, "MAP": 60})
+    points = {r["organ"]: r["points"] for r in s["rows"]}
+    assert points == {"Coagulation": 2, "Liver": 0, "Kidneys": 2, "Circulation": 1, "Respiration": None, "Brain": None}
+    assert s["total"] == 5
+
+
+def test_ward_status_rule():
+    assert ward_status(7, False, False, False) == "critical"
+    assert ward_status(5, True, False, False) == "critical"
+    assert ward_status(2, True, False, False) == "high"
+    assert ward_status(2, False, False, True) == "watch"
+    assert ward_status(1, False, False, False) == "stable"
 
 
 # ---- agents ----------------------------------------------------------------------------------------------------------
@@ -64,14 +74,17 @@ def snapshot(**over) -> dict:
 
 def test_care_planner_only_suggests_bundle_when_sepsis_suspected():
     cp = CarePlanner("care_planner", Bus(Store()))
+    recs = lambda r: [x for group in r["recommendations"].values() for x in group]
     calm = cp.build(snapshot())
-    assert not calm["suspected_sepsis"]
-    assert not any("blood cultures" in r["text"] for r in calm["recommendations"])
-    assert any("Lactate has not been measured" in g for g in calm["assessment"]["gaps"])
+    assert not calm["summary"]["suspected_sepsis"]
+    assert not any("blood cultures" in x["action"] for x in recs(calm))
+    assert any(g["test"] == "lactate" for g in calm["assessment"]["gaps"])
     sick = cp.build(snapshot(risk=0.2))
-    assert sick["suspected_sepsis"]
-    assert any("blood cultures" in r["text"] for r in sick["recommendations"])
-    assert all(r["source"] for r in sick["recommendations"])          # every recommendation cites its source
+    assert sick["summary"]["suspected_sepsis"]
+    assert any("blood cultures" in x["action"] for x in recs(sick))
+    assert all(x["source"] for x in recs(sick))                        # every recommendation cites its source
+    for part in ("header", "summary", "situation", "background", "assessment", "timeline", "recommendations"):
+        assert part in sick                                            # the full SBAR structure is there
 
 
 def test_coordinator_awards_the_strongest_bids_and_answers_the_rest():
@@ -135,3 +148,16 @@ def test_supervisor_restarts_a_killed_agent_and_keeps_its_messages():
         for t in sup.tasks.values():
             t.cancel()
     asyncio.run(run())
+
+
+# ---- bedside device ----------------------------------------------------------------------------------------------------
+def test_bedside_device_sends_real_hours_and_labelled_simulated_seconds():
+    from sepsisward.devices.bedside_monitor import LIMITS, NOISE, Bed
+    s = stay(3).assign(onset_hour=np.nan)
+    s.loc[0, "HR"], s.loc[1, "HR"] = 80.0, 120.0
+    bed = Bed("Bed 1", np.random.RandomState(0))
+    assert bed.admit("p1", s)["type"] == "admit"
+    assert bed.real_row()["HR"] == 80.0                                # the hourly row is the real recorded value
+    halfway = [bed.live(0.5)["HR"] for _ in range(200)]
+    assert abs(np.mean(halfway) - 100.0) < 4 * NOISE["HR"]             # seconds in between follow the line from 80 to 120
+    assert all(LIMITS["HR"][0] <= x <= LIMITS["HR"][1] for x in halfway)

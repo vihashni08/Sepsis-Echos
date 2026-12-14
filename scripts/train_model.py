@@ -123,8 +123,8 @@ def main() -> None:
            "data": {"rows": int(len(d)), "patients": int(d.patient_id.nunique()),
                     "septic_patients": int(d.loc[d.onset_hour.notna(), "patient_id"].nunique()),
                     "positive_hour_share": float(y.mean()), "held_out_ward_pool": POOL},
-           "protocol": "5-fold GroupKFold by patient; Platt calibration on 20% of training patients; alert line matched "
-                       "to NEWS2 >= 5 false alerts per patient-day; 95% CIs from 100 patient bootstraps",
+           "protocol": "5-fold GroupKFold by patient; Platt calibration on 20% of training patients; ward alert line set at "
+                       f"{WARD_FALSE_ALERTS} false alerts per patient-day; 95% CIs from 100 patient bootstraps",
            "scores": scores, "early_warning": warning, "ward_alert_line": ward_line,
            "minutes": round((time.time() - t0) / 60, 1)}
     (ROOT / "reports").mkdir(exist_ok=True)

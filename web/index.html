@@ -5,60 +5,42 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sepsis Ward Agents</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/css/style.css">
 </head>
 <body>
-<header>
-  <div class="brand"><strong>Sepsis Ward Agents</strong><span class="sub">multi-agent early warning and decision support</span></div>
-  <div class="clock">
-    <span id="clock">Ward hour 0</span>
-    <button id="play">Play</button>
-    <button id="step">Step 1 h</button>
-    <label>Speed <select id="speed">
-      <option value="6">1 h every 6 s</option><option value="3" selected>1 h every 3 s</option>
-      <option value="1.5">1 h every 1.5 s</option><option value="0.75">1 h every 0.75 s</option>
-    </select></label>
-  </div>
-</header>
+<aside id="sidebar">
+  <div class="logo">Sepsis Ward<br><span>Agents</span></div>
+  <nav>
+    <a href="#/ward" data-page="ward">Ward overview</a>
+    <a href="#/patient" data-page="patient">Patient</a>
+    <a href="#/alerts" data-page="alerts">Alerts <b id="nav-alerts" class="count"></b></a>
+    <a href="#/reports" data-page="reports">Reports</a>
+    <a href="#/agents" data-page="agents">Agents console</a>
+    <a href="#/performance" data-page="performance">Model performance</a>
+    <a href="#/about" data-page="about">How it works</a>
+  </nav>
+  <div class="side-foot">Decision support only.<br>A clinician decides.</div>
+</aside>
 
-<main>
-  <section id="ward-col">
-    <h2>Ward</h2>
-    <div id="ward"></div>
-    <h2>Nurse Coordinator</h2>
-    <div id="coord" class="card small">Waiting for the first round…</div>
-  </section>
-
-  <section id="patient-col">
-    <div id="patient" class="card"><p class="muted">Pick a bed to see its patient.</p></div>
-    <div id="report" class="card hidden"></div>
-  </section>
-
-  <section id="side-col">
-    <h2>Alerts</h2>
-    <div id="alerts"></div>
-    <h2>Agent conversation <span class="muted small">(live)</span></h2>
-    <div id="feed"></div>
-    <h2>Agents</h2>
-    <div id="agents" class="card small"></div>
-  </section>
-</main>
-
-<template id="bedside-tpl">
-  <form class="bedside">
-    <strong>Bedside device: enter a reading</strong>
-    <div class="grid">
-      <label>Heart rate <input name="HR" type="number" step="1" placeholder="bpm"></label>
-      <label>SpO2 <input name="O2Sat" type="number" step="1" placeholder="%"></label>
-      <label>Resp. rate <input name="Resp" type="number" step="1" placeholder="/min"></label>
-      <label>Systolic BP <input name="SBP" type="number" step="1" placeholder="mmHg"></label>
-      <label>Temp <input name="Temp" type="number" step="0.1" placeholder="°C"></label>
-      <label>Lactate <input name="Lactate" type="number" step="0.1" placeholder="mmol/L"></label>
+<div id="main">
+  <header id="topbar">
+    <div id="title"></div>
+    <div class="clock">
+      <span id="devices" class="pill"></span>
+      <span id="clock"></span>
+      <button id="play" class="primary">Play</button>
+      <button id="step">+1 ICU hour</button>
+      <select id="speed" title="How long one ICU hour lasts">
+        <option value="60">1 ICU hour = 60 s</option>
+        <option value="30" selected>1 ICU hour = 30 s</option>
+        <option value="15">1 ICU hour = 15 s</option>
+        <option value="6">1 ICU hour = 6 s</option>
+      </select>
     </div>
-    <button type="submit">Send reading</button>
-  </form>
-</template>
+  </header>
+  <section id="page"></section>
+</div>
 
-<script src="/static/app.js"></script>
+<script type="module" src="/static/js/app.js"></script>
 </body>
 </html>

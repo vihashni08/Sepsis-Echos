@@ -7,7 +7,7 @@
   "positive_hour_share": 0.011395409802628181,
   "held_out_ward_pool": 300
  },
- "protocol": "5-fold GroupKFold by patient; Platt calibration on 20% of training patients; alert line matched to NEWS2 >= 5 false alerts per patient-day; 95% CIs from 100 patient bootstraps",
+ "protocol": "5-fold GroupKFold by patient; Platt calibration on 20% of training patients; ward alert line set at 0.25 false alerts per patient-day (NEWS2 >= 5 gives 1.22); 95% CIs from 100 patient bootstraps",
  "scores": {
   "Model (vitals + labs)": {
    "pr_auc": 0.06333569959549422,

@@ -36,6 +36,7 @@ class RiskAgent(Agent):
         hist = hist.astype({c: float for c in F.VITALS + F.LABS})
         # the model work runs in a thread so the agent loop (and its heartbeat) never freezes
         result = await asyncio.to_thread(self.assess, hist, msg.body.get("want_what_if", False))
+        result["provisional"] = bool(msg.body.get("provisional"))
         self.memory["answered"] += 1
         top = result["why"]["factors"][0]["label"] if result["why"]["factors"] else "no single factor"
         self.send(msg.sender, "risk", result,

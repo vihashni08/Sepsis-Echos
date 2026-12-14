@@ -40,7 +40,7 @@ class Bus:
         self.inboxes: dict[str, asyncio.Queue] = {}
         self.listeners: list[Callable[[dict], Any]] = []
         self.clock_hour = 0
-        self.quiet_kinds = {"reading", "auction", "bid", "risk_request", "risk", "tick", "not_awarded", "nurse_task"}
+        self.quiet_kinds = {"reading", "hour", "snapshot", "snapshot_request", "auction", "bid", "risk_request", "risk", "tick", "not_awarded", "nurse_task"}
         # ^ saved to SQLite, but too frequent to show in the live conversation feed
 
     def inbox(self, name: str) -> asyncio.Queue:
@@ -48,7 +48,7 @@ class Bus:
 
     def send(self, msg: Message) -> None:
         msg.ward_hour = self.clock_hour
-        if msg.kind != "heartbeat":
+        if msg.kind != "reading":                  # live seconds are not logged one by one (8 a second)
             self.store.log_message(msg.id, msg.time, msg.ward_hour, msg.sender, msg.to, msg.kind,
                                    json.dumps(msg.body, default=float), msg.reason)
         if msg.to != "dashboard":                   # the dashboard is a screen, not an agent: it only listens
