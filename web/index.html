@@ -6,6 +6,7 @@
   <title>Sepsis Ward Agents</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/static/css/style.css">
+  <link rel="stylesheet" href="/static/css/themes.css">
 </head>
 <body>
 <aside id="sidebar">
@@ -19,6 +20,9 @@
     <a href="#/performance" data-page="performance">Model performance</a>
     <a href="#/about" data-page="about">How it works</a>
   </nav>
+  <label class="style-pick">Style
+    <select id="style-pick"><option value="hybrid">Hospital + monitor</option><option value="ehr">Hospital system</option>
+      <option value="monitor">Bedside monitor</option><option value="classic">Original</option></select></label>
   <div class="side-foot">Decision support only.<br>A clinician decides.</div>
 </aside>
 

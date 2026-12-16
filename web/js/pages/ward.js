@@ -32,7 +32,7 @@ export function update(el) {
     const tags = [st.above_line && `<span class="tag bad">risk above line</span>`, st.red_flag && `<span class="tag bad">NEWS2 alert</span>`,
       st.single_red && `<span class="tag warn">single red score</span>`, st.rising && `<span class="tag warn">rising</span>`,
       Object.values(S.alerts).some((a) => a.bed === bed && ["NEW", "ESCALATED"].includes(a.status)) && `<span class="tag bad">alert not answered</span>`].filter(Boolean).join("");
-    const vit = ["HR", "O2Sat", "Resp", "SBP", "Temp"].map((x) => `<div><span>${x === "O2Sat" ? "SpO2" : x === "Resp" ? "RR" : x}</span><b>${fmtV(x, v[x])}</b></div>`).join("");
+    const vit = ["HR", "O2Sat", "Resp", "SBP", "Temp"].map((x) => `<div data-k="${x}"><span>${x === "O2Sat" ? "SpO2" : x === "Resp" ? "RR" : x}</span><b>${fmtV(x, v[x])}</b></div>`).join("");
     return `<a class="bedcard ${status}" href="#/patient/${encodeURIComponent(bed)}">
       <div class="bc-head"><strong>${bed}</strong><span class="status ${status}">${status}</span></div>
       <div class="bc-who">${st.patient ? `${esc(st.patient)} · ${Math.round(st.age || 0)} y ${st.sex || ""} · ICU h ${st.hour ?? "–"}` : "Waiting for monitor…"}</div>

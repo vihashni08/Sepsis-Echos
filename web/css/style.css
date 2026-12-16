@@ -117,3 +117,8 @@ section[hidden] { display: none; }
 .eff { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .eff.up { background: #fdecea; color: #b71c1c; } .eff.down { background: #e8f5e9; color: #1b5e20; }
 .eff.slight { opacity: .75; } .eff.strong { outline: 1px solid currentColor; }
+.narr { font-size: 14px; line-height: 1.6; margin: 4px 0 12px; }
+.impression { border-left: 4px solid var(--accent); background: var(--accent-soft); padding: 10px 14px; margin: 6px 0 14px; }
+.imp-label { font-weight: 700; margin-bottom: 4px; }
+.impression p { margin: 0; line-height: 1.6; }
+.rep-points li { margin-bottom: 3px; }

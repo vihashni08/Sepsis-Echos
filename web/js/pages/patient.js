@@ -120,7 +120,7 @@ export function update(el, params, ev) {
   const v = st.values || {}, live = st.live || [];
   el.querySelector("#p-live").innerHTML = VITALS.map((k) => {
     const abn = v[k] != null && (v[k] < NORMAL[k][0] || v[k] > NORMAL[k][1]);
-    return `<div class="vit ${abn ? "abn" : ""}"><div class="muted small">${NAMES[k]}</div><div class="big">${fmtV(k, v[k])} <small>${UNITS[k]}</small></div>
+    return `<div class="vit ${abn ? "abn" : ""}" data-k="${k}"><div class="muted small">${NAMES[k]}</div><div class="big">${fmtV(k, v[k])} <small>${UNITS[k]}</small></div>
       <div class="muted small">normal ${NORMAL[k][0]}–${NORMAL[k][1]} · NEWS2 ${st.news2?.parts?.[k] ?? "–"}</div>${sparkline(live.map((r) => r[k]), { color: abn ? "#c62828" : "#1f5fbf" })}</div>`;
   }).join("");
 

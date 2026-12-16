@@ -1,0 +1,81 @@
+/* Visual styles. body[data-theme] = classic (the original), ehr, monitor, hybrid. */
+.style-pick { display: block; padding: 0 22px 8px; font-size: 12px; color: #8b97ad; }
+.style-pick select { width: 100%; margin-top: 4px; font-size: 12px; padding: 4px; background: rgba(255,255,255,.08); color: #dfe6f1; border-color: rgba(255,255,255,.15); }
+.num, .vit .big, .bc-vitals b, .kpi .v, .bc-risk b { font-variant-numeric: tabular-nums; }
+
+/* ---------- Hospital system (EHR): light, dense, square, table-like ---------- */
+body[data-theme="ehr"], body[data-theme="hybrid"] {
+  --bg: #eef1f4; --card: #fff; --ink: #1d2733; --muted: #5c6b7a; --line: #cfd6de; --side: #0e3a5f; --accent: #0b5cad; --accent-soft: #e6eef7;
+  font: 13px/1.45 "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+}
+body[data-theme="ehr"] #sidebar, body[data-theme="hybrid"] #sidebar { width: 200px; }
+body[data-theme="ehr"] #main, body[data-theme="hybrid"] #main { margin-left: 200px; }
+body[data-theme="ehr"] .logo, body[data-theme="hybrid"] .logo { font-size: 14px; letter-spacing: .02em; text-transform: uppercase; border-bottom: 1px solid rgba(255,255,255,.12); }
+body[data-theme="ehr"] nav a, body[data-theme="hybrid"] nav a { padding: 8px 18px; font-size: 13px; }
+body[data-theme="ehr"] #topbar, body[data-theme="hybrid"] #topbar { background: #fff; padding: 8px 18px; border-bottom: 2px solid var(--accent); }
+body[data-theme="ehr"] #title, body[data-theme="hybrid"] #title { font-size: 15px; font-weight: 700; }
+body[data-theme="ehr"] #page, body[data-theme="hybrid"] #page { padding: 14px 18px 30px; }
+body[data-theme="ehr"] .card, body[data-theme="hybrid"] .card { border-radius: 2px; padding: 0 12px 10px; box-shadow: none; margin-bottom: 12px; }
+body[data-theme="ehr"] .card > h3:first-child, body[data-theme="hybrid"] .card > h3:first-child {
+  margin: 0 -12px 10px; padding: 6px 12px; background: #e4e9ef; border-bottom: 1px solid var(--line);
+  font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #34495e; }
+body[data-theme="ehr"] .card > .ph, body[data-theme="hybrid"] .card > .ph { padding-top: 10px; }
+body[data-theme="ehr"] button, body[data-theme="ehr"] select, body[data-theme="hybrid"] button, body[data-theme="hybrid"] select { border-radius: 2px; padding: 4px 10px; }
+body[data-theme="ehr"] .kpis, body[data-theme="hybrid"] .kpis { gap: 0; border: 1px solid var(--line); background: #fff; margin-bottom: 12px; }
+body[data-theme="ehr"] .kpi, body[data-theme="hybrid"] .kpi { border: none; border-right: 1px solid var(--line); border-radius: 0; border-top: 3px solid transparent; padding: 6px 12px; }
+body[data-theme="ehr"] .kpi .v, body[data-theme="hybrid"] .kpi .v { font-size: 19px; }
+body[data-theme="ehr"] .kpi .l, body[data-theme="hybrid"] .kpi .l { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+body[data-theme="ehr"] .status, body[data-theme="hybrid"] .status, body[data-theme="ehr"] .tag, body[data-theme="hybrid"] .tag, body[data-theme="ehr"] .eff, body[data-theme="hybrid"] .eff { border-radius: 2px; }
+body[data-theme="ehr"] .tbl th, body[data-theme="hybrid"] .tbl th { background: #f3f5f8; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+body[data-theme="ehr"] .tbl td, body[data-theme="hybrid"] .tbl td { padding: 4px 8px; }
+body[data-theme="ehr"] .bedcard, body[data-theme="hybrid"] .bedcard { border-radius: 2px; border-left-width: 5px; }
+body[data-theme="ehr"] .ptabs, body[data-theme="hybrid"] .ptabs { background: #fff; border: 1px solid var(--line); padding: 0; top: 47px; }
+body[data-theme="ehr"] .ptabs button, body[data-theme="hybrid"] .ptabs button { padding: 8px 14px; font-size: 12.5px; }
+body[data-theme="ehr"] .ptabs button.on, body[data-theme="hybrid"] .ptabs button.on { background: var(--accent-soft); }
+body[data-theme="ehr"] .vit, body[data-theme="hybrid"] .vit { border-radius: 2px; }
+body[data-theme="ehr"] .replink, body[data-theme="hybrid"] .replink { border-radius: 2px; }
+
+/* ---------- Bedside monitor: dark screen, colour per vital sign ---------- */
+body[data-theme="monitor"] {
+  --bg: #07090c; --card: #10151c; --ink: #e5ebf2; --muted: #8592a3; --line: #232c37; --side: #000; --accent: #3ea6ff; --accent-soft: #10243a;
+  --critical: #ff4d4f; --high: #ff9f1c; --watch: #ffd60a; --stable: #3ddc84;
+}
+body[data-theme="monitor"] .card, body[data-theme="monitor"] .kpi, body[data-theme="monitor"] .bedcard, body[data-theme="monitor"] .vit { border-radius: 3px; }
+body[data-theme="monitor"] #topbar { background: #0b0f14; }
+body[data-theme="monitor"] .tbl th { background: #161d26; color: var(--muted); }
+body[data-theme="monitor"] .tbl td { border-color: var(--line); }
+body[data-theme="monitor"] .vit.abn { background: #1d1012; border-color: #5c1f24; }
+body[data-theme="monitor"] .whatif, body[data-theme="monitor"] .ptabs { background: var(--bg); }
+body[data-theme="monitor"] .tag { background: #1a2532; }
+body[data-theme="monitor"] .tag.bad, body[data-theme="monitor"] .eff.up { background: #3a1316; color: #ff8a8a; }
+body[data-theme="monitor"] .tag.warn { background: #3a2a08; color: #ffcf66; }
+body[data-theme="monitor"] .eff.down, body[data-theme="monitor"] .tag.ok { background: #0f2a1a; color: #7ee2a8; }
+body[data-theme="monitor"] input, body[data-theme="monitor"] select, body[data-theme="monitor"] button:not(.primary) { background: #161d26; color: var(--ink); }
+
+/* monitor numerics: used by "monitor" everywhere and by "hybrid" for the live vital tiles */
+body[data-theme="monitor"] .vit .big, body[data-theme="monitor"] .bc-vitals b, body[data-theme="monitor"] .kpi .v,
+body[data-theme="hybrid"] .vit .big, body[data-theme="hybrid"] .bc-vitals b {
+  font-family: "SF Mono", Menlo, Consolas, monospace; font-weight: 600; }
+body[data-theme="monitor"] [data-k="HR"] .big, body[data-theme="monitor"] [data-k="HR"] b, body[data-theme="hybrid"] [data-k="HR"] .big, body[data-theme="hybrid"] [data-k="HR"] b { color: #3ddc84; }
+body[data-theme="monitor"] [data-k="O2Sat"] .big, body[data-theme="monitor"] [data-k="O2Sat"] b, body[data-theme="hybrid"] [data-k="O2Sat"] .big, body[data-theme="hybrid"] [data-k="O2Sat"] b { color: #33d6f5; }
+body[data-theme="monitor"] [data-k="Resp"] .big, body[data-theme="monitor"] [data-k="Resp"] b, body[data-theme="hybrid"] [data-k="Resp"] .big, body[data-theme="hybrid"] [data-k="Resp"] b { color: #ffd60a; }
+body[data-theme="monitor"] [data-k="SBP"] .big, body[data-theme="monitor"] [data-k="SBP"] b, body[data-theme="monitor"] [data-k="DBP"] .big,
+body[data-theme="hybrid"] [data-k="SBP"] .big, body[data-theme="hybrid"] [data-k="SBP"] b, body[data-theme="hybrid"] [data-k="DBP"] .big { color: #ff6b6b; }
+body[data-theme="monitor"] [data-k="Temp"] .big, body[data-theme="monitor"] [data-k="Temp"] b, body[data-theme="hybrid"] [data-k="Temp"] .big, body[data-theme="hybrid"] [data-k="Temp"] b { color: #e8a5ff; }
+
+/* ---------- Hybrid: hospital-system pages, but live vitals shown as dark monitor tiles ---------- */
+body[data-theme="hybrid"] .vit { background: #0c1117; border-color: #0c1117; color: #c9d3df; }
+body[data-theme="hybrid"] .vit .muted { color: #8592a3; }
+body[data-theme="hybrid"] .vit .big { font-size: 34px; }
+body[data-theme="hybrid"] .vit .big small { color: #8592a3; }
+body[data-theme="hybrid"] .vit.abn { background: #1c0d10; border-color: #ff4d4f; }
+body[data-theme="hybrid"] .bc-vitals { background: #0c1117; border-radius: 2px; padding: 6px 2px; }
+body[data-theme="hybrid"] .bc-vitals span { color: #8592a3; }
+body[data-theme="hybrid"] .bedcard .spark { background: #0c1117; }
+body[data-theme="monitor"] .vit[data-k="HR"] .spark *, body[data-theme="hybrid"] .vit[data-k="HR"] .spark * { stroke: #3ddc84; }
+body[data-theme="monitor"] .vit[data-k="O2Sat"] .spark *, body[data-theme="hybrid"] .vit[data-k="O2Sat"] .spark * { stroke: #33d6f5; }
+body[data-theme="monitor"] .vit[data-k="Resp"] .spark *, body[data-theme="hybrid"] .vit[data-k="Resp"] .spark * { stroke: #ffd60a; }
+body[data-theme="monitor"] .vit[data-k="SBP"] .spark *, body[data-theme="monitor"] .vit[data-k="DBP"] .spark *,
+body[data-theme="hybrid"] .vit[data-k="SBP"] .spark *, body[data-theme="hybrid"] .vit[data-k="DBP"] .spark * { stroke: #ff6b6b; }
+body[data-theme="monitor"] .vit[data-k="Temp"] .spark *, body[data-theme="hybrid"] .vit[data-k="Temp"] .spark * { stroke: #e8a5ff; }
+body[data-theme="monitor"] .bedcard .spark *, body[data-theme="hybrid"] .bedcard .spark * { stroke: #3ddc84; }

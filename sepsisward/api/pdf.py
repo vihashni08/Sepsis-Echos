@@ -30,8 +30,19 @@ GRID = [("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#bbbbbb")), ("VALIGN",
         ("FONT", (0, 1), (-1, -1), "Helvetica", 8), ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2)]
 
 
+
+GLYPHS = {"↑": "+", "↓": "−", "→": "->", "⁹": "<super>9</super>"}
+
+
+def P(text, style):
+    """A Paragraph with the few characters the built-in PDF fonts cannot draw replaced."""
+    text = str(text)
+    for a, b in GLYPHS.items():
+        text = text.replace(a, b)
+    return Paragraph(text, style)
+
 def _t(rows, widths, extra=()):
-    t = Table([[c if isinstance(c, Paragraph) else Paragraph(str(c).replace("⁹", "<super>9</super>"), CELL) for c in r] for r in rows],
+    t = Table([[c if isinstance(c, Paragraph) else P(str(c), CELL) for c in r] for r in rows],
               colWidths=[w * mm for w in widths], repeatRows=1)
     t.setStyle(TableStyle(GRID + list(extra)))
     return t
@@ -80,83 +91,95 @@ def report_pdf(r: dict) -> bytes:
                             title=f"Decision report {r['header']['report_id']}")
     h, s, b, a, summ = r["header"], r["situation"], r["background"], r["assessment"], r["summary"]
     age = f"{h['age']:.0f}" if h.get("age") else "?"
-    out = [Paragraph("Sepsis decision support report (SBAR)", H1),
+    out = [P("Sepsis decision support report (SBAR)", H1),
            _t([["Report", "Bed", "Patient", "Age / sex", "ICU hour", "Generated", "Triggered by", "Author"],
                [h["report_id"], h["bed"], h["patient"], f"{age} / {h['sex']}", h["icu_hour"], _when(h["generated_at"]),
                 h["trigger"], h["author"]]], [14, 14, 22, 20, 14, 33, 30, 35]), Spacer(1, 6)]
 
     colour = colors.HexColor(LEVEL_COLOUR.get(summ["level"], "#333333"))
-    box = [[Paragraph(f"<b>Status: {summ['level'].upper()}</b> — {summ['headline']}", BODY)]] + \
-          [[Paragraph("• " + p, BODY)] for p in summ["points"]]
+    box = [[P(f"<b>Status: {summ['level'].upper()}</b> — {summ['headline']}", BODY)]] + \
+          [[P("• " + p, BODY)] for p in summ["points"]]
     t = Table(box, colWidths=[182 * mm])
     t.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 1.2, colour), ("LEFTPADDING", (0, 0), (-1, -1), 6),
                            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#f7f7f7"))]))
     out += [t]
 
-    out += [Paragraph("S — Situation", H2), _t([
+    out += [P("S — Situation", H2)] + ([P(s["text"], BODY), Spacer(1, 3)] if s.get("text") else []) + [_t([
         ["Sepsis risk (next 6 h)", "Alert line", "Times the line", "NEWS2", "NEWS2 band", "Red-zone vitals"],
         [_pct(s["risk"]), _pct(s["alert_line"]), f"{s['times_line']:.1f}×" if s["times_line"] else "–", s["news2"],
          s["band"]["band"], ", ".join(s["red_flags"]) or "none"]], [32, 22, 24, 16, 46, 42])]
 
     trend = f"rising (CUSUM {b['cusum']:.1f})" if b["rising"] else "not rising"
-    out += [Paragraph("B — Background", H2),
-            Paragraph(f"{age}-year-old {h['sex']}, {b['hours_in_icu']} hours in ICU. Sepsis risk now {_pct(s['risk'])}, "
-                      f"6 hours ago {_pct(b['risk_6h_ago'])}, 24 hours ago {_pct(b['risk_24h_ago'])}. "
-                      f"Trend against own past: {trend}.", BODY),
-            Paragraph("Sepsis risk over this stay", H3), _risk_chart(b["risk_series"], s["alert_line"]),
-            Paragraph("Vital-sign trends", H3),
+    out += [P("B — Background", H2),
+            P(b.get("text") or f"Trend against own past: {trend}.", BODY),
+            P("Sepsis risk over this stay", H3), _risk_chart(b["risk_series"], s["alert_line"]),
+            P("Vital-sign trends", H3),
             _t([["Vital sign", "Now", "Change over 6 h", "Change over 24 h"]] +
                [[f"{v['name']} ({v['unit']})", v["now"], _chg(v["change_6h"]), _chg(v["change_24h"])] for v in b["vital_trends"]],
                [60, 30, 40, 40])]
 
-    out += [Paragraph("A — Assessment", H2), Paragraph("NEWS2 (RCP 2017)", H3),
+    out += [P("A — Assessment", H2)]
+    if a.get("impression"):
+        imp = Table([[P(f"<b>Clinical impression: {summ.get('impression', {}).get('label', '')}</b><br/>{a['impression']}", BODY)]],
+                    colWidths=[182 * mm])
+        imp.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#0b5cad")),
+                                 ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#eef4fb")), ("LEFTPADDING", (0, 0), (-1, -1), 6)]))
+        out += [imp, Spacer(1, 4)]
+    if a.get("sirs"):
+        sr = a["sirs"]
+        out += [P(f"SIRS criteria: {sr['count']} of 4", H3),
+                _t([["Criterion", "Value", "Met"]] + [[c["criterion"], c["value"], "–" if c["met"] is None else ("yes" if c["met"] else "no")]
+                                                      for c in sr["rows"]], [80, 50, 20]), P(sr["note"], SMALL),
+                P("Organ dysfunction screen", H3),
+                P("; ".join(a["organ_dysfunction"]) if a["organ_dysfunction"] else "No evidence on available results.", BODY)]
+    out += [P("NEWS2 (RCP 2017)", H3),
             _t([["Parameter", "Value", "Points", "Scoring bands"]] +
                [[n["parameter"], n["value"], "–" if n["points"] is None else n["points"], n["bands"]] for n in a["news2"]] +
                [["Total", "", s["news2"], s["band"]["band"]]], [45, 28, 14, 95],
                [("FONT", (0, -1), (-1, -1), "Helvetica-Bold", 8)])]
     q = a["qsofa"]
-    out += [Paragraph(f"qSOFA: {q['total']} of 3 (mental state is not recorded in this data; 2 or more is a warning)", H3),
+    out += [P(f"qSOFA: {q['total']} of 3 (mental state is not recorded in this data; 2 or more is a warning)", H3),
             _t([["Criterion", "Value", "Met"]] + [[c["criterion"], c["value"], "–" if c["met"] is None else ("yes" if c["met"] else "no")]
                                                   for c in q["rows"]], [80, 50, 20])]
-    out += [Paragraph(f"SOFA by organ (partial): total {a['sofa']['total']}", H3),
+    out += [P(f"SOFA by organ (partial): total {a['sofa']['total']}", H3),
             _t([["Organ", "Measure", "Value", "Points"]] + [[x["organ"], x["measure"], x["value"], "–" if x["points"] is None else x["points"]]
                                                             for x in a["sofa"]["rows"]], [35, 50, 60, 20]),
-            Paragraph(a["sofa"]["note"], SMALL)]
-    out += [Paragraph("Measurements by organ system", H3)]
+            P(a["sofa"]["note"], SMALL)]
+    out += [P("Measurements by organ system", H3)]
     for sy in a["systems"]:
         rows = [["Measurement", "Value", "Normal", "Status", "6 h change", "Measured"]] + \
                [[m["name"], f"{m['value']} {m['unit']}".strip(), m["normal"], m["status"], _chg(m["change_6h"]), m["measured"] or "–"]
                 for m in sy["rows"]]
         extra = [("TEXTCOLOR", (3, i), (3, i), colors.HexColor("#c62828")) for i, m in enumerate(sy["rows"], 1)
                  if m["status"] in ("low", "high")]
-        out.append(KeepTogether([Paragraph(f"<b>{sy['system']}</b> — {sy['verdict']}", BODY),
+        out.append(KeepTogether([P(f"<b>{sy['system']}</b> — {sy['verdict']}", BODY),
                                  _t(rows, [45, 30, 28, 30, 22, 27], extra), Spacer(1, 3)]))
     if a["why"]:
-        out += [Paragraph("Why the model gives this risk (SHAP, largest effects first)", H3),
+        out += [P("Why the model gives this risk (SHAP, largest effects first)", H3),
                 _t([["Effect", "Explanation"]] + [["raises risk" if f["push"] > 0 else "lowers risk", f["text"]] for f in a["why"]],
                    [25, 157])]
     if a["what_if"]:
-        out += [Paragraph("What would bring the risk under the alert line (model what-if)", H3)] + \
-               [Paragraph("• " + w, BODY) for w in a["what_if"]]
+        out += [P("What would bring the risk under the alert line (model what-if)", H3)] + \
+               [P("• " + w, BODY) for w in a["what_if"]]
     if a["gaps"]:
-        out += [Paragraph("Missing or out-of-date tests", H3)] + [Paragraph("• " + g["text"], BODY) for g in a["gaps"]]
+        out += [P("Missing or out-of-date tests", H3)] + [P("• " + g["text"], BODY) for g in a["gaps"]]
 
-    out += [Paragraph("R — Recommendation", H2)]
+    out += [P("R — Recommendation", H2)]
     for group, items in r["recommendations"].items():
         if items:
-            out += [Paragraph(group, H3), _t([["", "Action", "Why (this patient)", "Source"]] +
+            out += [P(group, H3), _t([["", "Action", "Why (this patient)", "Source"]] +
                                              [["[ ]", i["action"], i["why"], i["source"]] for i in items], [8, 70, 58, 46])]
 
     if r.get("timeline"):
-        out += [Paragraph("Timeline (most recent first)", H2),
+        out += [P("Timeline (most recent first)", H2),
                 _t([["ICU hour", "Event", "Detail"]] + [[e["icu_hour"], e["kind"], e["text"]] for e in r["timeline"]], [18, 35, 129])]
 
     dec = r.get("decision")
     sign = (f"<b>{'Accepted' if dec['agree'] else 'Overridden'}</b> by {dec.get('clinician', 'clinician')}. {dec.get('note', '')}"
             if dec else "Not yet reviewed. Name: ______________  Decision: accept / override  "
                         "Reason: ________________________  Signature: __________")
-    out += [Paragraph("Clinician sign-off", H2), Paragraph(sign, BODY), Spacer(1, 8), Paragraph(r["disclaimer"], SMALL),
-            Paragraph("Sources: " + "; ".join(r["sources"]) + ".", SMALL)]
+    out += [P("Clinician sign-off", H2), P(sign, BODY), Spacer(1, 8), P(r["disclaimer"], SMALL),
+            P("Sources: " + "; ".join(r["sources"]) + ".", SMALL)]
 
     def footer(canvas, doc_):
         canvas.setFont("Helvetica", 7)
@@ -170,8 +193,8 @@ def handover_pdf(r: dict) -> bytes:
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=landscape(A4), leftMargin=12 * mm, rightMargin=12 * mm, topMargin=10 * mm, bottomMargin=10 * mm)
     c = r["counts"]
-    out = [Paragraph(f"Shift handover {r['handover_id']} — ward hour {r['icu_hour']}", H1),
-           Paragraph(f"Generated {_when(r['generated_at'])} by the {r['author']}. {c['critical']} critical, {c['high']} high, "
+    out = [P(f"Shift handover {r['handover_id']} — ward hour {r['icu_hour']}", H1),
+           P(f"Generated {_when(r['generated_at'])} by the {r['author']}. {c['critical']} critical, {c['high']} high, "
                      f"{c['watch']} to watch, {c['stable']} stable. Beds are ranked by need (highest first).", BODY), Spacer(1, 6)]
     rows = [["#", "Bed", "Patient", "Status", "Summary", "Recent events", "Pending"]]
     extra = []
@@ -182,6 +205,6 @@ def handover_pdf(r: dict) -> bytes:
         if b.get("status") in LEVEL_COLOUR:
             extra.append(("TEXTCOLOR", (3, i), (3, i), colors.HexColor(LEVEL_COLOUR[b["status"]])))
     out.append(_t(rows, [8, 16, 36, 20, 70, 80, 43], extra))
-    out += [Spacer(1, 6), Paragraph("Decision support only: a clinician decides.", SMALL)]
+    out += [Spacer(1, 6), P("Decision support only: a clinician decides.", SMALL)]
     doc.build(out)
     return buf.getvalue()

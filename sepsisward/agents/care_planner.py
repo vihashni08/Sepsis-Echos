@@ -26,6 +26,7 @@ import math
 import time
 
 from sepsisward.agents.base import Agent
+from sepsisward.agents import clinical_text as CT
 from sepsisward.agents.bus import Message
 from sepsisward.data import features as F
 from sepsisward.model.explain import NORMAL, fmt
@@ -119,6 +120,13 @@ def times_average(risk: float) -> str:
     return f"{x:.0f}×" if x >= 1.95 else f"{x:.1f}×"
 
 
+def CT_times(risk: float, avg: float | None) -> str:
+    """'2.8×' the ICU baseline (the model's average risk), falling back to the dataset share of sepsis hours."""
+    base = avg or AVERAGE_RISK
+    x = risk / base
+    return f"{x:.0f}×" if x >= 1.95 else f"{x:.1f}×"
+
+
 def ward_status(news: int, above_line: bool, rising: bool, single_red: bool) -> str:
     """Same rule as the dashboard's bed cards."""
     if news >= 7 or (above_line and news >= 5):
@@ -195,10 +203,8 @@ class CarePlanner(Agent):
                              "normal": f"{fmt(NORMAL[k][0], k)}–{fmt(NORMAL[k][1], k)}", "status": status_of(k, v[k]),
                              "change_6h": change(hist, k, 6), "change_24h": change(hist, k, 24),
                              "measured": "live" if k in F.VITALS else f"{now_h - when[k]} h ago" if k in when else "–"})
-            abnormal = [f"{r['name']} {r['status']}" for r in rows if r["status"] in ("low", "high")]
-            missing = [r["name"] for r in rows if r["status"] == "missing"]
-            verdict = ("Abnormal: " + ", ".join(abnormal) if abnormal else "Within normal range") + \
-                      (f". Not measured: {', '.join(missing)}" if missing else "")
+            abnormal = [r for r in rows if r["status"] in ("low", "high", "on extra oxygen")]
+            verdict = CT.system_verdict(rows)
             systems.append({"system": name, "verdict": verdict, "abnormal": bool(abnormal), "rows": rows})
 
         # --- gaps
@@ -206,12 +212,24 @@ class CarePlanner(Agent):
         for key, max_age in [("Lactate", 24), ("WBC", 24), ("Creatinine", 24), ("Platelets", 24), ("Bilirubin_total", 48)]:
             cap = F.NAMES[key][:1].upper() + F.NAMES[key][1:]
             if key not in when:
-                gaps.append({"test": F.NAMES[key], "text": f"{cap} not measured during this stay."})
+                gaps.append({"test": F.NAMES[key], "text": f"{cap}: no result this admission."})
             elif now_h - when[key] > max_age:
-                gaps.append({"test": F.NAMES[key], "text": f"{cap} last measured {now_h - when[key]} h ago."})
+                gaps.append({"test": F.NAMES[key], "text": f"{cap}: last result {now_h - when[key]} h ago "
+                                                           f"(older than {max_age} h)."})
+
+        # --- clinical reading of the numbers (named findings, SIRS, organ dysfunction, impression)
+        change6 = {k: change(hist, k, 6) for k in F.VITALS + F.LABS}
+        fnd = CT.findings(v, change6)
+        sr = CT.sirs(v)
+        organ = CT.organ_dysfunction(v, sofa["total"])
+        hypo = v.get("SBP", 999) <= 90 or v.get("MAP", 999) < 65
+        imp = CT.impression(above=above, rising=bool(b.get("rising")), news=news["total"], sirs_n=sr["count"],
+                            organ=organ, lactate=v.get("Lactate"), hypotension=hypo)
+        drivers = [f["label"] for f in ((b.get("why") or {}).get("factors") or []) if f["push"] > 0][:3]
+        avg = (b.get("why") or {}).get("average_risk")
 
         # --- recommendations
-        suspected = above or qsofa >= 2 or v.get("Lactate", 0) > 2
+        suspected = above or qsofa >= 2 or v.get("Lactate", 0) > 2 or imp["grade"] >= 3
         low_sbp, low_map = v.get("SBP", 999) <= 90, v.get("MAP", 999) < 65
         hypotension = low_sbp or low_map
         lact = v.get("Lactate")
@@ -221,36 +239,49 @@ class CarePlanner(Agent):
             recs[group].append({"action": action, "why": why, "source": source})
 
         if band["level"] in ("high", "medium"):
-            add("Immediate", band["response"], f"NEWS2 is {news['total']} ({band['band']}).", RCP)
+            add("Immediate", band["response"], f"NEWS2 {news['total']}: {band['band'].split(' (')[0].lower()} response threshold.", RCP)
         elif band["level"] == "low-medium":
             add("Within 1 hour", band["response"], f"{', '.join(reds)} scored 3 on NEWS2.", RCP)
         if suspected:
-            grounds = ([f"model risk {risk:.1%} is above the alert line {line:.1%}"] if above else []) + \
-                      ([f"qSOFA is {qsofa}"] if qsofa >= 2 else []) + \
-                      ([f"lactate is {fmt(lact, 'Lactate')} mmol/L"] if lact and lact > 2 else [])
+            grounds = ([f"model risk {risk:.1%} exceeds the {line:.1%} threshold"] if above else []) + \
+                      ([f"qSOFA {qsofa}/3"] if qsofa >= 2 else []) + \
+                      ([f"SIRS {sr['count']}/4"] if sr["count"] >= 2 else []) + \
+                      ([f"lactate {fmt(lact, 'Lactate')} mmol/L"] if lact and lact > 2 else []) + \
+                      ([CT.join(organ)] if organ else [])
             why = "Sepsis suspected: " + "; ".join(grounds) + "."
-            add("Immediate", "Review the patient for a source of infection and decide whether sepsis is likely.", why, SSC)
-            add("Immediate", "Confirm blood cultures are taken before any antibiotics.", why, SSC)
-            add("Within 1 hour", "If infection is likely, consider broad-spectrum antibiotics.", why, SSC)
-            add("Within 1 hour", "Measure lactate" + ("" if lact is None else "; re-measure within 2 to 4 hours if above 2 mmol/L") + ".",
-                "No lactate result this stay." if lact is None else
+            add("Immediate", "Assess for a source of infection (respiratory, urinary, abdominal, line-related, skin and soft tissue) and "
+                "document the clinical likelihood of sepsis.", why, SSC)
+            add("Immediate", "Obtain blood cultures before any antimicrobial is given.", "Sepsis suspected (see above).", SSC)
+            add("Within 1 hour", "If infection is likely, consider empirical broad-spectrum antimicrobials within 1 hour, per local policy.",
+                "Sepsis suspected (see above).", SSC)
+            add("Within 1 hour", "Measure serum lactate." if lact is None else
+                "Repeat serum lactate; re-measure within 2–4 h if above 2 mmol/L.",
+                "No lactate result this admission." if lact is None else
                 f"Last lactate {fmt(lact, 'Lactate')} mmol/L, {now_h - when.get('Lactate', now_h)} h ago.", SSC)
             if hypotension or (lact and lact >= 4):
                 low = [f"systolic BP {fmt(v['SBP'], 'SBP')} mmHg" if low_sbp else "", f"MAP {fmt(v['MAP'], 'MAP')} mmHg" if low_map else ""]
-                add("Immediate", "Consider 30 mL/kg IV crystalloid.",
+                add("Immediate", "Consider 30 mL/kg IV balanced crystalloid, reassessing fluid responsiveness.",
                     ("Hypotension: " + ", ".join(x for x in low if x) + ".") if hypotension else
                     f"Lactate {fmt(lact, 'Lactate')} mmol/L (4 or more).", SSC)
-                add("Within 1 hour", "If hypotension continues during or after fluids, consider vasopressors to keep "
-                                     "MAP at 65 mmHg or more.", "Low blood pressure now." if hypotension else "Lactate 4 or more.", SSC)
+                add("Within 1 hour", "If hypotension persists during or after fluid resuscitation, consider vasopressors to "
+                                     "target MAP ≥ 65 mmHg.", "Ongoing hypotension." if hypotension else "Lactate ≥ 4 mmol/L.", SSC)
         for g in gaps:
             if suspected and g["test"] == "lactate":
                 continue
             group = "Within 1 hour" if suspected and g["test"] == "white cell count" else "Ongoing monitoring"
-            add(group, f"Consider measuring {g['test']}.", g["text"], RULE)
-        add("Ongoing monitoring", f"Observations {band['monitoring']}.", f"NEWS2 {news['total']}.", RCP)
+            add(group, f"Request {g['test']}.", g["text"], RULE)
+        if "renal impairment" in " ".join(organ):
+            add("Within 1 hour", "Monitor urine output; repeat creatinine and review nephrotoxic medicines.",
+                f"Renal impairment ({CT.value('Creatinine', v['Creatinine'])}).", RULE)
+        if v.get("Platelets", 999) < 100:
+            add("Within 1 hour", "Repeat platelet count and consider a clotting screen.",
+                f"Thrombocytopenia ({CT.value('Platelets', v['Platelets'])}).", RULE)
+        add("Ongoing monitoring", f"Observation frequency: {band['monitoring']}.",
+            f"NEWS2 {news['total']}.", RCP)
         if b.get("rising"):
-            add("Ongoing monitoring", "Re-assess within the hour even if the risk is still under the line.",
-                f"Risk has risen steadily against this patient's own past (CUSUM {b.get('cusum', 0):.1f}).", RULE)
+            add("Ongoing monitoring", "Risk still climbing: senior review within 1 h." if above else
+                "Senior review within 1 h despite a sub-threshold risk.",
+                f"Sustained upward risk trajectory against the patient's own baseline (CUSUM {b.get('cusum', 0):.1f}).", RULE)
 
         # --- trends
         logits, hours = b.get("risk_logits") or [], b.get("risk_hours") or []
@@ -264,43 +295,70 @@ class CarePlanner(Agent):
         level = ("critical" if band["level"] == "high" or (above and band["level"] == "medium") else
                  "high" if above or band["level"] == "medium" else
                  "watch" if b.get("rising") or band["level"] == "low-medium" else "stable")
-        news_txt = f"NEWS2 {news['total']} ({band['band'].split(' (')[0].lower()} band)"
-        headline = (f"Sepsis risk {risk:.1%}, {times_average(risk)} an average ICU patient, "
-                    f"{'above' if above else 'below'} the {line:.1%} alert line; {news_txt}" if risk is not None else news_txt)
+        band_short = band["band"].split(" (")[0].lower()
+        risk_txt = (f"sepsis risk {risk:.1%} ({CT_times(risk, avg)} ICU baseline; {risk / line:.1f}× threshold)"
+                    if risk is not None and line else "sepsis risk not yet available")
+        headline = f"{imp['label']}. NEWS2 {news['total']} ({band_short}), {risk_txt}."
+        sex = {"male": "M", "female": "F"}.get(b.get("sex"), "")
+        age = f"{b['age']:.0f}" if b.get("age") else "?"
         points = []
-        if above:
-            top = ((b.get("why") or {}).get("factors") or [{}])[0].get("label", "n/a")
-            points.append(f"Sepsis risk is {risk / line:.1f} times the alert line; biggest factor: {top}.")
-        if reds:
-            points.append(f"In the NEWS2 red zone: {', '.join(reds)}.")
-        abn_sys = [s["system"] for s in systems if s["abnormal"]]
-        if abn_sys:
-            points.append(f"Abnormal systems: {', '.join(abn_sys)}.")
-        if sofa["total"] >= 2:
-            points.append(f"Partial SOFA {sofa['total']}: signs of organ dysfunction.")
-        if gaps:
-            points.append(f"Missing or out-of-date tests: {', '.join(g['test'] for g in gaps)}.")
+        points.append("Findings: " + (CT.join([f["text"] for f in fnd[:6]]) if fnd else "no abnormal values on available data") + ".")
+        points.append(f"SIRS {sr['count']}/4; qSOFA {qsofa}/3; partial SOFA {sofa['total']}.")
+        points.append("Organ dysfunction screen: " + (CT.join(organ) if organ else "no evidence on available results") + ".")
+        if drivers:
+            points.append(f"Main model drivers (SHAP): {CT.join(drivers)}.")
         if b.get("rising"):
-            points.append("Risk is rising against this patient's own past.")
-        if not points:
-            points.append("No abnormal findings that need action now.")
+            points.append(f"Risk trajectory rising against own baseline (CUSUM {b.get('cusum', 0):.1f}).")
+        if gaps:
+            points.append(f"Outstanding investigations: {CT.join([g['test'] for g in gaps])}.")
+
+        r6, r24 = risk_at(6), risk_at(24)
+        traj = " → ".join(x for x in [f"{r24:.1%} (24 h ago)" if r24 is not None else "",
+                                      f"{r6:.1%} (6 h ago)" if r6 is not None else "",
+                                      f"{risk:.1%} now" if risk is not None else ""] if x)
+        moved = [f"{CT.SHORT[k]} {'↑' if change6[k] > 0 else '↓'}{fmt(abs(change6[k]), k)}"
+                 for k in F.VITALS if change6.get(k) is not None and abs(change6[k]) >= CT.NOTABLE.get(k, 1e9)]
+        lab_h = [now_h - when[k] for k in ("WBC", "Lactate", "Creatinine", "Platelets", "Bilirubin_total", "BUN", "Hgb",
+                                           "pH", "HCO3", "Glucose") if k in when]
+        situation_text = (f"{age}{sex}, {b['bed']}, ICU hour {now_h:.0f}. Review triggered by: {b.get('trigger', 'request')}. "
+                          f"NEWS2 {news['total']} ({band_short} response threshold)"
+                          + (f", red-zone parameter{'s' if len(reds) > 1 else ''}: {CT.join(reds)}" if reds else "") + ". "
+                          + (f"Sepsis model: {risk:.1%} probability of a Sepsis-3 diagnosis within 6 h, "
+                             f"{CT_times(risk, avg)} the ICU baseline ({avg:.1%}) and {risk / line:.1f}× the alert threshold "
+                             f"({line:.1%})." if risk is not None and avg and line else ""))
+        background_text = (f"ICU stay so far {len(hist)} h. "
+                           + (f"Vital-sign change over the last 6 h: {CT.join(moved)}. " if moved else
+                              "No clinically significant vital-sign change over the last 6 h. ")
+                           + (f"Risk trajectory: {traj}. " if traj else "")
+                           + (f"Sustained rise against own baseline (CUSUM {b.get('cusum', 0):.1f}). " if b.get("rising") else
+                              "No sustained rise against own baseline. ")
+                           + ((f"Most recent bloods {min(lab_h)} h ago." if min(lab_h) > 0 else "Bloods resulted within the last hour.")
+                              if lab_h else "No laboratory results this admission."))
+        impression_text = (imp["text"] + " "
+                           + ("Findings: " + CT.join([f["text"] for f in fnd]) + ". " if fnd else "")
+                           + f"SIRS criteria {sr['count']}/4. "
+                           + ("Organ dysfunction screen positive for " + CT.join(organ) + ". " if organ else
+                              "No organ dysfunction on available results. ")
+                           + (f"The model's estimate is driven chiefly by {CT.join(drivers)}." if drivers else ""))
 
         return {
             "bed": b["bed"],
             "header": {"report_id": rid, "generated_at": time.time(), "icu_hour": now_h, "bed": b["bed"],
                        "patient": b["patient"], "age": b.get("age"), "sex": b.get("sex"),
                        "trigger": b.get("trigger", "requested"), "author": "Care Planner agent"},
-            "summary": {"level": level, "headline": headline, "points": points[:5], "suspected_sepsis": suspected},
+            "summary": {"level": level, "headline": headline, "points": points[:6], "suspected_sepsis": suspected,
+                        "impression": imp},
             "situation": {"risk": risk, "alert_line": line, "times_line": (risk / line) if risk is not None and line else None,
-                          "news2": news["total"], "band": band, "red_flags": reds},
-            "background": {"hours_in_icu": len(hist), "risk_6h_ago": risk_at(6), "risk_24h_ago": risk_at(24),
+                          "news2": news["total"], "band": band, "red_flags": reds, "text": situation_text},
+            "background": {"text": background_text, "hours_in_icu": len(hist), "risk_6h_ago": risk_at(6), "risk_24h_ago": risk_at(24),
                            "rising": b.get("rising"), "cusum": b.get("cusum"),
                            "vital_trends": [{"name": F.NAMES[k], "unit": F.UNITS[k], "now": fmt(v[k], k) if k in v else "–",
                                              "change_6h": change(hist, k, 6), "change_24h": change(hist, k, 24)}
                                             for k in F.VITALS],
                            "risk_series": risk_series,
                            "vital_series": [{"hour": h["hour"], **{k: h.get(k) for k in F.VITALS}} for h in hist[-24:]]},
-            "assessment": {"news2": news_rows, "qsofa": {"rows": q_rows, "total": qsofa, "source": QSOFA_SRC},
+            "assessment": {"impression": impression_text, "findings": fnd, "sirs": sr, "organ_dysfunction": organ,
+                           "news2": news_rows, "qsofa": {"rows": q_rows, "total": qsofa, "source": QSOFA_SRC},
                            "sofa": sofa, "systems": systems, "why": (b.get("why") or {}).get("factors", []),
                            "average_risk": (b.get("why") or {}).get("average_risk"),
                            "what_if": [w["text"] for w in (b.get("what_if") or [])][:3], "gaps": gaps},

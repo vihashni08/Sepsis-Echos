@@ -10,6 +10,11 @@ import * as about from "./pages/about.js";
 
 const PAGES = { ward, patient, alerts, reports, report: reports, agents, performance, about };
 const $ = (id) => document.getElementById(id);
+
+// Visual style: ?style=monitor|ehr|hybrid in the address, or the Style menu; remembered in this browser.
+const STYLES = ["hybrid", "ehr", "monitor", "classic"];
+const fromUrl = new URLSearchParams(location.search).get("style");
+document.body.dataset.theme = STYLES.includes(fromUrl) ? fromUrl : (localStorage.getItem("style") || "hybrid");
 let current = null, params = [], lastUpdate = 0, pending = false;
 
 function route() {
@@ -58,3 +63,7 @@ window.addEventListener("hashchange", route);
 subscribe(refresh);
 connect();
 route();
+
+const pick = document.getElementById("style-pick");
+pick.value = document.body.dataset.theme;
+pick.onchange = () => { document.body.dataset.theme = pick.value; localStorage.setItem("style", pick.value); };

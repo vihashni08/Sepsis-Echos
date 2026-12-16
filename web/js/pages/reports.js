@@ -62,19 +62,24 @@ function patientView(r) {
       <tr><td>Triggered by</td><td>${esc(h.trigger)}</td><td>Author</td><td>${h.author}</td><td>Time in ICU</td><td>${b.hours_in_icu} h</td></tr></table>
   </div>
   <div class="card summary ${sm.level}"><div class="ph"><h3>Summary</h3><span class="status big ${sm.level}">${sm.level}</span></div>
-    <p><b>${esc(sm.headline)}</b></p><ul>${sm.points.map((p) => `<li>${esc(p)}</li>`).join("")}</ul></div>
+    <p class="rep-headline"><b>${esc(sm.headline)}</b></p><ul class="rep-points">${sm.points.map((p) => `<li>${esc(p)}</li>`).join("")}</ul></div>
 
   <div class="card"><h3><span class="sbar">S</span> Situation</h3>
+    ${s.text ? `<p class="narr">${esc(s.text)}</p>` : ""}
     <div class="kpis inline">${[["Sepsis risk (6 h)", pct(s.risk)], ["Alert line", pct(s.alert_line)], ["Times the line", s.times_line ? `${s.times_line.toFixed(1)}×` : "–"],
       ["NEWS2", s.news2], ["Response band", s.band.band], ["Red-zone vitals", s.red_flags.join(", ") || "none"]].map(([l, v]) => `<div class="kpi"><div class="v sm">${esc(v)}</div><div class="l">${l}</div></div>`).join("")}</div></div>
 
   <div class="card"><h3><span class="sbar">B</span> Background</h3>
-    <p>${Math.round(h.age || 0)}-year-old ${h.sex}, ${b.hours_in_icu} hours in ICU. Sepsis risk now ${pct(s.risk)}; 6 hours ago ${pct(b.risk_6h_ago)}; 24 hours ago ${pct(b.risk_24h_ago)}.
-      ${b.rising ? `<b>Risk is rising against this patient's own past</b> (CUSUM ${(+b.cusum).toFixed(1)}).` : "No steady rise against the patient's own past."}</p>
+    <p class="narr">${esc(b.text || "")}</p>
     <div class="row2"><div>${lineChart([{ name: "risk", color: "#1f5fbf", points: b.risk_series.map((p) => [p.hour, p.risk * 100]) }], { refLines: [{ y: s.alert_line * 100, label: "alert line" }], yFormat: (t) => `${t}%`, xLabel: "ICU hour", yMin: 0, height: 200, empty: "Risk trend appears after a few hours." })}</div>
       <div><table class="tbl"><tr><th>Vital sign</th><th>Now</th><th>6 h change</th><th>24 h change</th></tr>${b.vital_trends.map((v) => `<tr><td>${esc(v.name)} <span class="muted small">${v.unit}</span></td><td>${v.now}</td><td>${chg(v.change_6h)}</td><td>${chg(v.change_24h)}</td></tr>`).join("")}</table></div></div></div>
 
   <div class="card"><h3><span class="sbar">A</span> Assessment</h3>
+    ${a.impression ? `<div class="impression"><div class="imp-label">Clinical impression: ${esc(sm.impression?.label || "")}</div><p>${esc(a.impression)}</p></div>` : ""}
+    ${a.sirs ? `<div class="row2"><div><h4>SIRS criteria: ${a.sirs.count} of 4</h4><table class="tbl"><tr><th>Criterion</th><th>Value</th><th>Met</th></tr>
+      ${a.sirs.rows.map((q) => `<tr><td>${esc(q.criterion)}</td><td>${esc(q.value)}</td><td>${q.met == null ? "–" : q.met ? "<b class='bad'>yes</b>" : "no"}</td></tr>`).join("")}</table>
+      <p class="muted small">${esc(a.sirs.note)}</p></div>
+      <div><h4>Organ dysfunction screen</h4>${a.organ_dysfunction.length ? `<ul>${a.organ_dysfunction.map((o) => `<li>${esc(o)}</li>`).join("")}</ul>` : `<p class="muted">No evidence on available results.</p>`}</div></div>` : ""}
     <div class="row2"><div><h4>NEWS2 (RCP 2017)</h4><table class="tbl"><tr><th>Parameter</th><th>Value</th><th>Points</th><th>Bands</th></tr>
       ${a.news2.map((n) => `<tr><td>${esc(n.parameter)}</td><td>${esc(n.value)}</td><td class="${n.points >= 3 ? "bad" : n.points >= 1 ? "warnc" : ""}">${n.points ?? "–"}</td><td class="small muted">${esc(n.bands)}</td></tr>`).join("")}
       <tr class="total"><td>Total</td><td></td><td>${s.news2}</td><td>${esc(s.band.band)}</td></tr></table></div>
