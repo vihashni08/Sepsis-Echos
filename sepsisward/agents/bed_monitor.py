@@ -55,6 +55,16 @@ def news2_now(values: dict, observed: dict | None = None) -> dict:
     return {"total": sum(parts.values()), "parts": parts}
 
 
+def bedside_scores(live: dict, labs: dict, observed: dict) -> dict:
+    """qSOFA (Sepsis-3 bedside screen) and SIRS (systemic inflammation), next to NEWS2, from the latest values."""
+    rr, sbp, hr, t, wbc = (live.get("Resp"), live.get("SBP"), live.get("HR"), live.get("Temp"), labs.get("WBC"))
+    q = [rr is not None and rr >= 22, sbp is not None and sbp <= 100, bool(observed.get("ACVPU"))]
+    sirs = [t is not None and (t > 38 or t < 36), hr is not None and hr > 90, rr is not None and rr > 20,
+            wbc is not None and (wbc > 12 or wbc < 4)]
+    return {"qsofa": sum(q), "qsofa_items": 3 if "ACVPU" in observed else 2, "sirs": sum(sirs),
+            "sirs_items": 4 if wbc is not None else 3}
+
+
 def name_of(k: str) -> str:
     return EXTRA.get(k) or F.NAMES[k]
 
@@ -174,14 +184,19 @@ class BedMonitor(Agent):
         reds = [name_of(k) for k, p in m["news2"]["parts"].items() if p == 3]
         level = 3 if total >= 7 else 2 if total >= 5 else 1 if reds else 0
         if level >= 2 and level > m["level"]:
-            kind = "emergency (NEWS2 7 or more)" if level == 3 else "urgent (NEWS2 5 or 6)"
-            red_words = f"; red zone: {', '.join(reds)}" if reds else ""
+            kind = "emergency band" if level == 3 else "urgent band"
+            short = {"HR": "HR", "Resp": "RR", "O2Sat": "SpO2", "SBP": "SBP", "Temp": "T", "ACVPU": "consciousness",
+                     "Oxygen": "on oxygen"}
+            drivers = [f"{short.get(k, k)}" + (f" {m['live'][k]:.0f}" if k in m["live"] and k != "Temp" else
+                                               f" {m['live'][k]:.1f}" if k in m["live"] else "") + f" (+{p})"
+                       for k, p in sorted(m["news2"]["parts"].items(), key=lambda kv: -kv[1]) if p > 0]
+            red_words = f": {', '.join(drivers)}" if drivers else ""
             detect_ms = round((time.time() - sent_at) * 1000, 1) if sent_at else None
             self.send("alert_agent", "red_flag", {"bed": self.bed, "news2": m["news2"], "values": m["live"],
                                                   "sent_at": sent_at, "detect_ms": detect_ms},
-                      reason=f"NEWS2 {total} on {self.bed}: {kind}{red_words}. Fixed rule, alerting now"
+                      reason=f"Early warning score NEWS2 {total} ({kind}){red_words}. Fixed RCP rule, alerting now"
                              f"{f' ({detect_ms:.0f} ms after the reading left the monitor)' if detect_ms is not None else ''}.")
-            self.event("NEWS2 alert", f"NEWS2 {total}: {kind}{red_words}")
+            self.event("NEWS2 alert", f"NEWS2 {total} ({kind}){red_words}")
             m["alert_open"], m["clear_since"] = True, None
             self.ask_for_report(reason=f"NEWS2 reached {total}", severity=level)
         elif level == 1 and m["level"] == 0:
@@ -313,6 +328,7 @@ class BedMonitor(Agent):
         self.bus.emit({"type": "bed", "bed": self.bed, "state": {
             "patient": m["patient"], "age": m.get("age"), "sex": m.get("sex"), "hour": last.get("hour"),
             "values": m["live"], "labs": m["labs"], "news2": m["news2"], "risk": m["risk"], "alert_line": m["alert_line"],
+            "scores": bedside_scores(m["live"], m["labs"], m.get("observed", {})),
             "why": m["why"], "what_if": m["what_if"], "rising": m["rising"], "cusum": m["cusum"],
             "red_flag": m["level"] >= 2, "single_red": m["level"] == 1, "above_line": m["above_line"],
             "last_check_hour": m["last_check_hour"], "events": m["events"][-30:],

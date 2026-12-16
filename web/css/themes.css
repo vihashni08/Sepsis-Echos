@@ -29,7 +29,7 @@ body[data-theme="ehr"] .status, body[data-theme="hybrid"] .status, body[data-the
 body[data-theme="ehr"] .tbl th, body[data-theme="hybrid"] .tbl th { background: #f3f5f8; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
 body[data-theme="ehr"] .tbl td, body[data-theme="hybrid"] .tbl td { padding: 4px 8px; }
 body[data-theme="ehr"] .bedcard, body[data-theme="hybrid"] .bedcard { border-radius: 2px; border-left-width: 5px; }
-body[data-theme="ehr"] .ptabs, body[data-theme="hybrid"] .ptabs { background: #fff; border: 1px solid var(--line); padding: 0; top: 47px; }
+body[data-theme="ehr"] .ptabs, body[data-theme="hybrid"] .ptabs { background: #fff; border: 1px solid var(--line); padding: 0; top: 44px; }
 body[data-theme="ehr"] .ptabs button, body[data-theme="hybrid"] .ptabs button { padding: 8px 14px; font-size: 12.5px; }
 body[data-theme="ehr"] .ptabs button.on, body[data-theme="hybrid"] .ptabs button.on { background: var(--accent-soft); }
 body[data-theme="ehr"] .vit, body[data-theme="hybrid"] .vit { border-radius: 2px; }

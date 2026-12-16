@@ -14,12 +14,12 @@ const COLOR = Object.fromEntries(KINDS.map(([k, , c]) => [k, c]));
 let tlKinds = new Set(KINDS.map(([k]) => k).filter((k) => k !== "nurse check")), tlRange = "all", tlGroup = true;
 export const title = (p) => p[0] ? `Patient · ${p[0]}` : "Patient";
 
-export function render(el, params) {
+export function render(root, params) {
+  if (!params[0] && S.beds.length) { location.hash = `#/patient/${encodeURIComponent(S.beds[0])}`; return; }
   const bed = params[0];
-  if (!bed) {
-    el.innerHTML = `<div class="card"><h3>Choose a bed</h3><div class="pick">${S.beds.map((b) => `<a class="btn" href="#/patient/${encodeURIComponent(b)}">${b}</a>`).join("")}</div></div>`;
-    return;
-  }
+  if (!bed) { root.innerHTML = `<p class="muted">Waiting for the ward…</p>`; return; }
+  root.innerHTML = `<div class="pt-layout"><aside class="pt-list card"><h3>Patients</h3><div id="p-list"></div></aside><div class="pt-main" id="p-main"></div></div>`;
+  const el = root.querySelector("#p-main");
   el.innerHTML = `
     <div class="card" id="p-head"></div>
     <div class="kpis" id="p-kpis"></div>
@@ -97,11 +97,20 @@ export function render(el, params) {
     e.target.reset();
   };
   el.querySelector("#p-gen").onclick = () => post(`/api/report/${encodeURIComponent(bed)}`);
-  update(el, params);
+  update(root, params);
 }
 
-export function update(el, params, ev) {
+export function update(root, params, ev) {
   const bed = params[0];
+  if (!bed) { if (S.beds.length) location.hash = `#/patient/${encodeURIComponent(S.beds[0])}`; return; }
+  const list = root.querySelector("#p-list");
+  if (list) list.innerHTML = S.beds.map((b) => {
+    const st = S.bed[b] || {};
+    return `<a class="pl-row ${b === bed ? "on" : ""}" href="#/patient/${encodeURIComponent(b)}"><i class="dot ${bedStatus(b)}"></i>
+      <span><b>${b}</b><small>${esc(st.patient || "–")} · ${st.age ? Math.round(st.age) : "–"}${st.sex ? st.sex[0].toUpperCase() : ""}</small></span>
+      <span class="pl-num">${pct(st.risk)}<small>NEWS2 ${st.news2?.total ?? "–"} · qSOFA ${st.scores?.qsofa ?? "–"}</small></span></a>`;
+  }).join("");
+  const el = root.querySelector("#p-main") || root;
   const head = el.querySelector("#p-head");
   if (!bed || !head) return;
   const st = S.bed[bed];
@@ -111,8 +120,10 @@ export function update(el, params, ev) {
       <div class="muted">${Math.round(st.age)}-year-old ${st.sex} · ICU hour ${st.hour} · last nurse check: ${st.last_check_hour != null ? `ward hour ${st.last_check_hour}` : "none yet"}</div></div>
       <span class="status big ${status}">${status}</span></div>`;
   el.querySelector("#p-kpis").innerHTML = [
-    ["Sepsis risk (next 6 h)", pct(st.risk), st.above_line ? "critical" : ""], ["Alert line", pct(line), ""],
-    ["Times the line", times(st.risk, line), st.above_line ? "critical" : ""], ["NEWS2", st.news2?.total ?? "–", (st.news2?.total ?? 0) >= 5 ? "high" : ""],
+    ["Sepsis risk (next 6 h)", pct(st.risk), st.above_line ? "critical" : ""],
+    [`× alert line (${pct(line)})`, times(st.risk, line), st.above_line ? "critical" : ""], ["NEWS2 (early warning)", st.news2?.total ?? "–", (st.news2?.total ?? 0) >= 5 ? "high" : ""],
+    ["qSOFA (sepsis screen)", st.scores ? `${st.scores.qsofa}/${st.scores.qsofa_items}` : "–", (st.scores?.qsofa ?? 0) >= 2 ? "high" : ""],
+    ["SIRS (inflammation)", st.scores ? `${st.scores.sirs}/${st.scores.sirs_items}` : "–", (st.scores?.sirs ?? 0) >= 2 ? "watch" : ""],
     ["Own-trend CUSUM", (st.cusum ?? 0).toFixed(1), st.rising ? "watch" : ""],
     ["Reading → decision", st.latency_ms?.median != null ? `${st.latency_ms.median.toFixed(1)} ms` : "–", ""],
   ].map(([l, v, c]) => `<div class="kpi ${c}"><div class="v">${v}</div><div class="l">${l}</div></div>`).join("");

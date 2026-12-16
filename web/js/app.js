@@ -21,7 +21,7 @@ function route() {
   const [name, ...rest] = (location.hash.replace(/^#\//, "") || "ward").split("/").map(decodeURIComponent);
   current = PAGES[name] ? name : "ward";
   params = rest;
-  document.querySelectorAll("#sidebar a").forEach((a) => a.classList.toggle("active", a.dataset.page === (current === "report" ? "reports" : current)));
+  document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.page === (current === "report" ? "reports" : current)));
   const page = PAGES[current];
   $("title").textContent = page.title(params);
   page.render($("page"), params, current);
@@ -46,6 +46,7 @@ function run(ev) {
 function topbar() {
   const c = S.clock;
   $("clock").textContent = `Ward hour ${c.hour}`;
+  $("unit").textContent = `Intensive Care Unit · ${S.beds.length || "–"} beds`;
   $("play").textContent = c.running ? "Pause" : "Play";
   $("play").classList.toggle("primary", !c.running);
   $("speed").value = String(Math.round(c.seconds_per_hour));

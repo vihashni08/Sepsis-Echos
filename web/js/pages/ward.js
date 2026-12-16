@@ -37,7 +37,9 @@ export function update(el) {
       <div class="bc-head"><strong>${bed}</strong><span class="status ${status}">${status}</span></div>
       <div class="bc-who">${st.patient ? `${esc(st.patient)} · ${Math.round(st.age || 0)} y ${st.sex || ""} · ICU h ${st.hour ?? "–"}` : "Waiting for monitor…"}</div>
       <div class="bc-risk"><b>${pct(st.risk)}</b><span>sepsis risk · ${times(st.risk, st.alert_line ?? S.alertLine)} line</span></div>
-      <div class="bc-news">NEWS2 <b>${st.news2?.total ?? "–"}</b></div>
+      <div class="bc-news scores"><span title="National Early Warning Score 2 (0-20): general deterioration">NEWS2 <b>${st.news2?.total ?? "–"}</b></span>
+        <span title="quick SOFA (Sepsis-3 bedside screen): 2 or more is a warning">qSOFA <b class="${(st.scores?.qsofa ?? 0) >= 2 ? "t-bad" : ""}">${st.scores?.qsofa ?? "–"}</b></span>
+        <span title="SIRS criteria: systemic inflammation">SIRS <b>${st.scores?.sirs ?? "–"}</b></span></div>
       <div class="bc-vitals">${vit}</div>
       ${sparkline((st.live || []).map((r) => r.HR), { color: "#c62828" })}
       <div class="bc-tags">${tags}</div></a>`;

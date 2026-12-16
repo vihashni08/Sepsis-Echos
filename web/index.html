@@ -9,41 +9,34 @@
   <link rel="stylesheet" href="/static/css/themes.css">
 </head>
 <body>
-<aside id="sidebar">
-  <div class="logo">Sepsis Ward<br><span>Agents</span></div>
-  <nav>
-    <a href="#/ward" data-page="ward">Ward overview</a>
-    <a href="#/patient" data-page="patient">Patient</a>
-    <a href="#/alerts" data-page="alerts">Alerts <b id="nav-alerts" class="count"></b></a>
-    <a href="#/reports" data-page="reports">Reports</a>
-    <a href="#/agents" data-page="agents">Agents console</a>
-    <a href="#/performance" data-page="performance">Model performance</a>
-    <a href="#/about" data-page="about">How it works</a>
-  </nav>
-  <label class="style-pick">Style
-    <select id="style-pick"><option value="hybrid">Hospital + monitor</option><option value="ehr">Hospital system</option>
-      <option value="monitor">Bedside monitor</option><option value="classic">Original</option></select></label>
-  <div class="side-foot">Decision support only.<br>A clinician decides.</div>
-</aside>
-
-<div id="main">
-  <header id="topbar">
-    <div id="title"></div>
-    <div class="clock">
-      <span id="devices" class="pill"></span>
-      <span id="clock"></span>
-      <button id="play" class="primary">Play</button>
-      <button id="step">+1 ICU hour</button>
-      <select id="speed" title="How long one ICU hour lasts">
-        <option value="60">1 ICU hour = 60 s</option>
-        <option value="30" selected>1 ICU hour = 30 s</option>
-        <option value="15">1 ICU hour = 15 s</option>
-        <option value="6">1 ICU hour = 6 s</option>
-      </select>
-    </div>
-  </header>
-  <section id="page"></section>
-</div>
+<header id="appbar">
+  <div class="brand"><b>ECHOS</b><span>ICU Sepsis Early Warning</span></div>
+  <div class="unit" id="unit">Intensive Care Unit</div>
+  <div class="appbar-right"><span id="devices" class="pill"></span><span id="clock"></span></div>
+</header>
+<nav id="nav">
+  <a href="#/ward" data-page="ward">Ward</a>
+  <a href="#/patient" data-page="patient">Patient</a>
+  <a href="#/alerts" data-page="alerts">Alerts <b id="nav-alerts" class="count"></b></a>
+  <a href="#/reports" data-page="reports">Reports</a>
+  <a href="#/agents" data-page="agents">Agents</a>
+  <a href="#/performance" data-page="performance">Model validation</a>
+  <a href="#/about" data-page="about">System design</a>
+  <div class="sim" title="Controls for the simulated ICU feed (demo only)">
+    <span class="sim-label">Simulation</span>
+    <button id="play" class="primary">Play</button>
+    <button id="step">+1 h</button>
+    <select id="speed" title="How long one ICU hour lasts">
+      <option value="60">1 h = 60 s</option><option value="30" selected>1 h = 30 s</option>
+      <option value="15">1 h = 15 s</option><option value="6">1 h = 6 s</option>
+    </select>
+    <select id="style-pick" title="Visual style"><option value="hybrid">Style: hospital + monitor</option><option value="ehr">Style: hospital system</option>
+      <option value="monitor">Style: bedside monitor</option><option value="classic">Style: original</option></select>
+  </div>
+</nav>
+<div id="crumb"><h1 id="title"></h1><span id="subtitle"></span></div>
+<main id="page"></main>
+<footer id="foot">ECHOS clinical decision support · research prototype on PhysioNet 2019 data · not for clinical use · clinical judgement prevails</footer>
 
 <script type="module" src="/static/js/app.js"></script>
 </body>
