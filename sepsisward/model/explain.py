@@ -75,7 +75,80 @@ def sentence(group: str, x: pd.Series, contribution: float) -> str:
     return f"{cap(label(group))} {effect} the risk."
 
 
-def why(model, X: pd.DataFrame, top: int = 6) -> list[dict]:
+SYSTEM = {"HR": "Circulation", "SBP": "Circulation", "DBP": "Circulation", "MAP": "Circulation", "Lactate": "Circulation",
+          "shock_index": "Circulation", "pulse_pressure": "Circulation",
+          "Resp": "Breathing", "O2Sat": "Breathing", "FiO2": "Breathing", "pH": "Breathing",
+          "Temp": "Infection and inflammation", "WBC": "Infection and inflammation",
+          "Creatinine": "Kidneys", "BUN": "Kidneys", "Bilirubin_total": "Liver", "Platelets": "Blood", "Hgb": "Blood",
+          "Glucose": "Metabolic", "HCO3": "Metabolic", "age": "Patient", "male": "Patient", "icu_hours": "Patient"}
+
+# What an abnormal value usually means at the bedside, in plain words (fixed text, written for this project).
+MEANING = {
+    ("HR", "high"): "A fast heart rate is often the body's first response to infection, fever, pain or low fluid.",
+    ("HR", "low"): "A slow heart rate can reduce blood flow to the organs.",
+    ("SBP", "low"): "Low blood pressure means organs may not get enough blood; in sepsis this is a danger sign.",
+    ("SBP", "high"): "High blood pressure is less linked to sepsis than low pressure.",
+    ("DBP", "low"): "Low diastolic pressure can come with the widened blood vessels seen in sepsis.",
+    ("MAP", "low"): "Mean arterial pressure under 65 mmHg is the sepsis guideline's target to keep above.",
+    ("Resp", "high"): "Fast breathing is one of the earliest and most reliable signs of a patient getting worse.",
+    ("Resp", "low"): "Slow breathing can mean drowsiness or drug effects.",
+    ("O2Sat", "low"): "Low oxygen saturation means the lungs are not getting enough oxygen into the blood.",
+    ("FiO2", "high"): "The patient needs extra oxygen to keep their oxygen level up, a sign the lungs are struggling.",
+    ("Temp", "high"): "Fever is a classic sign of infection.",
+    ("Temp", "low"): "A low temperature can also happen in severe infection, especially in older patients.",
+    ("WBC", "high"): "A high white cell count usually means the body is fighting an infection.",
+    ("WBC", "low"): "A low white cell count can happen in overwhelming infection.",
+    ("Lactate", "high"): "High lactate means tissues are short of oxygen; it is a key sepsis test.",
+    ("Creatinine", "high"): "High creatinine means the kidneys are not clearing waste well, a sign of organ strain.",
+    ("BUN", "high"): "High urea can mean dehydration or kidney strain.",
+    ("Bilirubin_total", "high"): "High bilirubin can mean the liver is under strain.",
+    ("Platelets", "low"): "Low platelets can mean the clotting system is affected by sepsis.",
+    ("pH", "low"): "Acid blood (low pH) can come from poor blood flow to tissues.",
+    ("HCO3", "low"): "Low bicarbonate means the body is using up its buffer against acid.",
+    ("Glucose", "high"): "High blood sugar is common in stress and infection.",
+    ("Hgb", "low"): "Low haemoglobin means the blood carries less oxygen.",
+}
+CONTEXT = {"icu_hours": "In this data, how long a patient has been in ICU strongly changes the chance of a new sepsis diagnosis.",
+           "age": "Older patients are more likely to develop sepsis.", "male": "Sex has a small effect in this data.",
+           "shock_index": "Shock index (heart rate divided by systolic BP) above about 0.9 is a warning sign of poor circulation.",
+           "pulse_pressure": "Pulse pressure is the gap between systolic and diastolic blood pressure."}
+
+
+def strength(push: float) -> str:
+    a = abs(push)
+    return "strong" if a >= 0.5 else "moderate" if a >= 0.2 else "slight"
+
+
+def detail(group: str, x: pd.Series, push: float) -> dict:
+    """Structured facts behind one factor, so the screen can lay them out as a table rather than only a sentence."""
+    v = x.get(group)
+    d = {"system": SYSTEM.get(group, "Other"), "strength": strength(push), "direction": "up" if push > 0 else "down"}
+    if group in F.VITALS or group in F.LABS:
+        if pd.isna(v):
+            d.update(state="missing", value=None,
+                     meaning=f"Not measured yet. The model has learned that whether a test has been done is itself "
+                             f"informative, so a missing {label(group)} {'adds to' if push > 0 else 'lowers'} the risk.")
+            return d
+        lo, hi = NORMAL.get(group, (None, None))
+        state = "normal" if lo is None or lo <= v <= hi else ("low" if v < lo else "high")
+        d.update(state=state, value=fmt(v, group), unit=F.UNITS.get(group, ""),
+                 normal=f"{lo}–{hi}" if lo is not None and group != "FiO2" else ("0.21 (room air)" if group == "FiO2" else ""))
+        dev, ch = x.get(f"{group}_vs_usual"), x.get(f"{group}_change_6h")
+        if pd.notna(dev) and abs(dev) > 0:
+            d["vs_usual"] = f"{'+' if dev > 0 else '−'}{fmt(abs(dev), group)}"
+        if pd.notna(ch) and abs(ch) > 0:
+            d["change_6h"] = f"{'+' if ch > 0 else '−'}{fmt(abs(ch), group)}"
+        if state == "normal":
+            d["meaning"] = ("Normal, which is reassuring." if push < 0 else
+                            "In the normal range, but where it sits or how it has moved recently still raised the risk a little.")
+        else:
+            d["meaning"] = MEANING.get((group, state), "")
+        return d
+    d.update(state="context", value=fmt(v, group) if pd.notna(v) else None, meaning=CONTEXT.get(group, ""))
+    return d
+
+
+def why(model, X: pd.DataFrame, top: int = 8) -> list[dict]:
     """For each row of X: the risk, the starting (average) risk, and the top measurements pushing it up or down."""
     contrib, base = model.contributions(X)
     groups = list(dict.fromkeys(group_of(f) for f in model.features))
@@ -88,7 +161,8 @@ def why(model, X: pd.DataFrame, top: int = 6) -> list[dict]:
         order = [j for j in np.argsort(-np.abs(gc[i]))[:top] if abs(gc[i, j]) >= 0.02]
         out.append({"risk": float(1 / (1 + np.exp(-logit[i]))), "average_risk": float(1 / (1 + np.exp(-base[i]))),
                     "factors": [{"key": groups[j], "label": label(groups[j]), "push": round(float(gc[i, j]), 3),
-                                 "text": sentence(groups[j], x, gc[i, j])} for j in order]})
+                                 "text": sentence(groups[j], x, gc[i, j]),
+                                 **detail(groups[j], x, gc[i, j])} for j in order]})
     return out
 
 

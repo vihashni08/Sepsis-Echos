@@ -111,3 +111,9 @@ section[hidden] { display: none; }
 .tl-row i { position: relative; top: 1px; }
 .tl-h { color: var(--muted); min-width: 92px; }
 .glance > li { margin-bottom: 10px; } .glance ul { margin: 4px 0 4px 18px; padding: 0; }
+.xai-sum p { font-size: 15px; line-height: 1.6; margin: 0; }
+.t-bad { color: var(--critical); }
+.tbl.xai td { vertical-align: top; }
+.eff { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.eff.up { background: #fdecea; color: #b71c1c; } .eff.down { background: #e8f5e9; color: #1b5e20; }
+.eff.slight { opacity: .75; } .eff.strong { outline: 1px solid currentColor; }

@@ -37,9 +37,17 @@ export function render(el, params) {
         <div id="p-vital"></div><p class="muted small">Green band: normal range. Each dot is a real hourly ICU reading.</p></div>
     </section>
     <section data-sec="why">
-      <div class="card"><h3>Why the model gives this risk (SHAP)</h3>
-        <p class="muted small">Red bars pushed this patient's risk up, green bars pulled it down; longer means a bigger effect.</p>
-        <div id="p-why"></div><div id="p-whatif"></div></div>
+      <div id="p-xai"></div>
+      <div class="row2">
+        <div class="card"><h3>5. The same, as a chart (SHAP)</h3>
+          <p class="muted small">Red bars pushed this patient's risk up, green bars pulled it down; a longer bar means a bigger effect.</p>
+          <div id="p-why"></div></div>
+        <div class="card"><h3>6. What would bring it under the alert line</h3><div id="p-whatif"></div>
+          <h3 style="margin-top:18px">How to read this</h3><ul class="plain small">
+            <li>Every patient starts from the <b>average ICU risk</b>. Each measurement then moves the risk up or down; the moves add up exactly to this patient's risk (SHAP, a standard XAI method).</li>
+            <li><b>Strong / moderate / slight</b> is the size of the move.</li>
+            <li>This explains <b>what the model used</b>. It does not prove that a value causes sepsis, and the model can be wrong: a clinician decides.</li></ul></div>
+      </div>
     </section>
     <section data-sec="labs"><div class="card"><h3>Lab results</h3><div id="p-labs"></div></div></section>
     <section data-sec="timeline">
@@ -122,10 +130,12 @@ export function update(el, params, ev) {
     { band: NORMAL[vital], xLabel: "ICU hour", yLabel: UNITS[vital], empty: "No readings yet." });
 
   const f = st.why?.factors || [];
-  el.querySelector("#p-why").innerHTML = divergingBars(f.map((x) => ({ label: x.label, value: x.push })), { empty: "No single measurement stands out." }) +
-    `<ul class="plain">${f.map((x) => `<li>${esc(x.text)}</li>`).join("")}</ul>`;
-  el.querySelector("#p-whatif").innerHTML = (st.what_if || []).length ? `<h4>What would bring it under the line</h4>${st.what_if.slice(0, 3).map((w) => `<div class="whatif">${esc(w.text)}</div>`).join("")}`
-    : st.above_line ? `<h4>What would bring it under the line</h4><p class="muted">No single vital sign moved back to normal would bring the risk under the line on its own.</p>` : "";
+  el.querySelector("#p-why").innerHTML = divergingBars(f.map((x) => ({ label: x.label, value: x.push })), { empty: "No single measurement stands out." });
+  el.querySelector("#p-xai").innerHTML = xai(st, f, line);
+  el.querySelector("#p-whatif").innerHTML = (st.what_if || []).length ? st.what_if.slice(0, 3).map((w) => `<div class="whatif">${esc(w.text)}</div>`).join("") +
+      `<p class="muted small">Each line changes one vital sign only, keeping everything else the same. It explains the model, not what a treatment would do.</p>`
+    : st.above_line ? `<p class="muted">No single vital sign moved back to normal would bring the risk under the line on its own.</p>`
+    : `<p class="muted">The risk is already under the alert line, so there is nothing to bring down.</p>`;
 
   const labs = st.labs || {};
   el.querySelector("#p-labs").innerHTML = Object.keys(labs).length ? `<table class="tbl"><tr><th>Test</th><th>Latest</th><th>Normal</th></tr>${Object.entries(labs).map(([k, x]) => `<tr><td>${NAMES[k] || k}</td><td>${k === "FiO2" ? `${Math.round(x * 100)}% oxygen` : typeof x === "number" ? x.toFixed(2).replace(/\.?0+$/, "") : x} <span class="muted">${UNITS[k] || ""}</span></td><td>${NORMAL[k] ? `${NORMAL[k][0]}–${NORMAL[k][1]}` : ""}</td></tr>`).join("")}</table>`
@@ -171,4 +181,38 @@ function timeline(el, st) {
   el.querySelector("#p-events").innerHTML = rows.length ? `<div class="tl">${rows.map((r) => `<div class="tl-row"><i style="background:${COLOR[r.kind] || "#999"}"></i>
       <span class="tl-h">ICU h ${r.n > 1 ? `${r.first}–${r.icu_hour}` : r.icu_hour}</span><b>${esc(r.kind)}</b> ${esc(r.text)}${r.n > 1 ? ` <span class="muted">×${r.n}</span>` : ""}</div>`).join("")}</div>`
     : `<p class="muted">No events match these filters.</p>`;
+}
+
+
+const AVG_NOTE = "the average ICU patient";
+const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+function xai(st, f, line) {
+  if (st.risk == null) return `<div class="card"><p class="muted">The explanation appears after the first risk check.</p></div>`;
+  const avg = st.why?.average_risk, ratio = avg ? st.risk / avg : null;
+  const measured = f.filter((x) => x.state !== "context" && x.state !== "missing");
+  const up = measured.filter((x) => x.direction === "up"), down = measured.filter((x) => x.direction === "down");
+  const missing = f.filter((x) => x.state === "missing"), context = f.filter((x) => x.state === "context");
+  const names = (xs) => xs.slice(0, 3).map((x) => x.key === "FiO2" ? `extra oxygen (${Math.round(+x.value * 100)}%)`
+    : `${x.label}${x.value != null ? ` (${x.value}${x.unit ? " " + x.unit : ""})` : ""}`).join(", ");
+  const verdict = st.risk >= line ? `<b class="t-bad">above the alert line (${pct(line)})</b>, so the Alert agent has been told`
+    : `below the alert line (${pct(line)})`;
+  const summary = `This patient's chance of a sepsis diagnosis in the next 6 hours is <b>${pct(st.risk)}</b>${ratio ? `, about <b>${ratio >= 2 ? ratio.toFixed(0) : ratio.toFixed(1)}×</b> ${AVG_NOTE} (${pct(avg)})` : ""}. That is ${verdict}.
+    ${up.length ? `The model is most concerned about <b>${names(up)}</b>.` : "No measured value is pushing the risk up."}
+    ${down.length ? `Reassuring: <b>${names(down)}</b>.` : ""}
+    ${missing.length ? `It also noticed that <b>${missing.map((x) => x.label).join(", ")}</b> ${missing.length > 1 ? "have" : "has"} not been measured yet.` : ""}`;
+  const table = (xs, dir) => xs.length ? `<table class="tbl xai"><tr><th>Measurement</th><th>Body system</th><th>Now</th><th>Normal</th><th>Change</th><th>Effect</th><th>What it means</th></tr>
+    ${xs.map((x) => `<tr><td><b>${esc(cap(x.label))}</b></td><td>${esc(x.system)}</td>
+      <td class="${x.state === "high" || x.state === "low" ? "t-bad" : ""}">${x.value != null ? `${x.value} <span class="muted">${x.unit || ""}</span>` : "–"}${x.state === "high" || x.state === "low" ? ` <span class="small">(${x.state})</span>` : ""}</td>
+      <td class="muted">${x.normal || "–"}</td>
+      <td class="small">${[x.vs_usual && `${x.vs_usual} vs usual`, x.change_6h && `${x.change_6h} in 6 h`].filter(Boolean).join("<br>") || "–"}</td>
+      <td><span class="eff ${dir} ${x.strength}">${x.strength} ${dir === "up" ? "▲" : "▼"}</span></td><td class="small">${esc(x.meaning || "")}</td></tr>`).join("")}</table>`
+    : `<p class="muted">None.</p>`;
+  return `<div class="card xai-sum"><h3>1. In plain words</h3><p>${summary}</p></div>
+    <div class="card"><h3>2. What is raising the risk</h3>${table(up, "up")}</div>
+    <div class="card"><h3>3. What is lowering the risk</h3>${table(down, "down")}</div>
+    <div class="card"><h3>4. Missing tests and background</h3>
+      ${missing.length ? `<table class="tbl xai"><tr><th>Not measured yet</th><th>Effect</th><th>Why it matters</th></tr>${missing.map((x) => `<tr><td><b>${esc(cap(x.label))}</b></td>
+        <td><span class="eff ${x.direction} ${x.strength}">${x.strength} ${x.direction === "up" ? "▲" : "▼"}</span></td><td class="small">${esc(x.meaning)}</td></tr>`).join("")}</table>` : `<p class="muted">No missing test is affecting the risk.</p>`}
+      ${context.length ? `<table class="tbl xai" style="margin-top:12px"><tr><th>Background factor</th><th>Value</th><th>Effect</th><th>Why it matters</th></tr>${context.map((x) => `<tr><td><b>${esc(cap(x.label))}</b></td><td>${x.value ?? "–"}</td>
+        <td><span class="eff ${x.direction} ${x.strength}">${x.strength} ${x.direction === "up" ? "▲" : "▼"}</span></td><td class="small">${esc(x.meaning)}</td></tr>`).join("")}</table>` : ""}</div>`;
 }
