@@ -3,7 +3,15 @@
 import { S, VITALS, NAMES, NORMAL, UNITS, bedStatus, fmtV, get, pct, post, times } from "../state.js";
 import { divergingBars, esc, lineChart, sparkline } from "../charts.js";
 
-let vital = "HR";
+let vital = "HR", section = "live";
+const SECTIONS = [["live", "Live monitor"], ["trends", "Vital trends"], ["why", "Why this risk (XAI)"], ["labs", "Labs"],
+  ["timeline", "Timeline"], ["entry", "Bedside entry & reports"]];
+// timeline event kinds: [kind written by the Bed Monitor, label, colour]
+const KINDS = [["NEWS2 alert", "NEWS2 alerts", "#c62828"], ["sepsis risk alert", "Sepsis risk alerts", "#e65100"],
+  ["rising risk", "Rising risk", "#b26a00"], ["single red score", "Single red score", "#8d6e00"],
+  ["nurse check", "Nurse checks", "#1f5fbf"], ["all clear", "All clear", "#2e7d32"], ["admitted", "Admission", "#555"]];
+const COLOR = Object.fromEntries(KINDS.map(([k, , c]) => [k, c]));
+let tlKinds = new Set(KINDS.map(([k]) => k).filter((k) => k !== "nurse check")), tlRange = "all", tlGroup = true;
 export const title = (p) => p[0] ? `Patient · ${p[0]}` : "Patient";
 
 export function render(el, params) {
@@ -15,19 +23,39 @@ export function render(el, params) {
   el.innerHTML = `
     <div class="card" id="p-head"></div>
     <div class="kpis" id="p-kpis"></div>
-    <div class="card"><h3>Live vital signs <span class="muted small">(one reading a second from the bedside monitor; values between real hourly ICU readings are simulated)</span></h3><div class="vit-grid" id="p-live"></div></div>
-    <div class="row2">
-      <div class="card"><h3>Sepsis risk over this stay</h3><div id="p-risk"></div></div>
+    <div class="ptabs" id="p-sections">${SECTIONS.map(([k, label]) => `<button data-s="${k}" class="${k === section ? "on" : ""}">${label}</button>`).join("")}</div>
+    <section data-sec="live">
+      <div class="card"><h3>Live vital signs <span class="muted small">(one reading a second from the bedside monitor; values between real hourly ICU readings are simulated)</span></h3><div class="vit-grid" id="p-live"></div></div>
+      <div class="row2">
+        <div class="card"><h3>Sepsis risk over this stay</h3><div id="p-risk"></div></div>
+        <div class="card"><h3>At a glance</h3><div id="p-glance"></div></div>
+      </div>
+    </section>
+    <section data-sec="trends">
       <div class="card"><h3>Vital sign over this stay (hourly ICU readings)</h3>
         <div class="tabs" id="p-tabs">${VITALS.map((k) => `<button data-v="${k}" class="${k === vital ? "on" : ""}">${NAMES[k]}</button>`).join("")}</div>
-        <div id="p-vital"></div></div>
-    </div>
-    <div class="row2">
-      <div class="card"><h3>Why the model gives this risk (SHAP)</h3><div id="p-why"></div><div id="p-whatif"></div></div>
-      <div class="card"><h3>Lab results</h3><div id="p-labs"></div></div>
-    </div>
-    <div class="row2">
-      <div class="card"><h3>Timeline for this bed</h3><div id="p-events"></div></div>
+        <div id="p-vital"></div><p class="muted small">Green band: normal range. Each dot is a real hourly ICU reading.</p></div>
+    </section>
+    <section data-sec="why">
+      <div class="card"><h3>Why the model gives this risk (SHAP)</h3>
+        <p class="muted small">Red bars pushed this patient's risk up, green bars pulled it down; longer means a bigger effect.</p>
+        <div id="p-why"></div><div id="p-whatif"></div></div>
+    </section>
+    <section data-sec="labs"><div class="card"><h3>Lab results</h3><div id="p-labs"></div></div></section>
+    <section data-sec="timeline">
+      <div class="card"><h3>Timeline for this bed</h3>
+        <div class="tl-filters">
+          <div class="chips" id="p-kinds">${KINDS.map(([k, label, color]) => `<label class="chip"><input type="checkbox" data-k="${k}" ${tlKinds.has(k) ? "checked" : ""}><i style="background:${color}"></i>${label}</label>`).join("")}</div>
+          <div class="tl-opts">
+            <label>Show <select id="p-range">${[["all", "whole stay"], ["6", "last 6 h"], ["12", "last 12 h"], ["24", "last 24 h"]].map(([v, l]) => `<option value="${v}" ${v === tlRange ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+            <label><input type="checkbox" id="p-group" ${tlGroup ? "checked" : ""}> group repeats</label>
+          </div>
+        </div>
+        <div id="p-track"></div>
+        <div id="p-events"></div></div>
+    </section>
+    <section data-sec="entry">
+      <div class="row2">
       <div class="card"><h3>Bedside entry</h3>
         <p class="muted small">Type a reading as a nurse would. The Bed Monitor agent judges it within the same second.</p>
         <form id="p-form" class="form-grid">
@@ -37,11 +65,21 @@ export function render(el, params) {
             <option value="1">New confusion</option><option value="1">Responds to voice</option><option value="1">Responds to pain</option><option value="1">Unresponsive</option></select></label>
           <label>Oxygen <select name="Oxygen"><option value="">not checked</option><option value="0">Room air</option><option value="1">On oxygen</option></select></label>
           <button class="primary" type="submit">Send reading</button>
-        </form>
-        <h3 style="margin-top:18px">Decision reports</h3><div id="p-reports"></div>
-        <button class="primary" id="p-gen">Generate decision report now</button>
+        </form></div>
+      <div class="card"><h3>Decision reports</h3><div id="p-reports"></div>
+        <button class="primary" id="p-gen">Generate decision report now</button></div>
       </div>
-    </div>`;
+    </section>`;
+  const showSection = () => {
+    el.querySelectorAll("section[data-sec]").forEach((x) => { x.hidden = x.dataset.sec !== section; });
+    el.querySelectorAll("#p-sections button").forEach((b) => b.classList.toggle("on", b.dataset.s === section));
+  };
+  el.querySelector("#p-sections").onclick = (e) => { const s = e.target.closest("button")?.dataset.s; if (s) { section = s; showSection(); update(el, params); } };
+  showSection();
+  el.querySelector("#p-glance").onclick = (e) => { const g = e.target.dataset.go; if (g) { e.preventDefault(); section = g; showSection(); update(el, params); } };
+  el.querySelector("#p-kinds").onchange = (e) => { const k = e.target.dataset.k; if (k) { e.target.checked ? tlKinds.add(k) : tlKinds.delete(k); update(el, params); } };
+  el.querySelector("#p-range").onchange = (e) => { tlRange = e.target.value; update(el, params); };
+  el.querySelector("#p-group").onchange = (e) => { tlGroup = e.target.checked; update(el, params); };
   el.querySelector("#p-tabs").onclick = (e) => { if (e.target.dataset.v) { vital = e.target.dataset.v; el.querySelectorAll("#p-tabs button").forEach((b) => b.classList.toggle("on", b.dataset.v === vital)); update(el, params); } };
   el.querySelector("#p-form").onsubmit = (e) => {
     e.preventDefault();
@@ -90,9 +128,47 @@ export function update(el, params, ev) {
     : st.above_line ? `<h4>What would bring it under the line</h4><p class="muted">No single vital sign moved back to normal would bring the risk under the line on its own.</p>` : "";
 
   const labs = st.labs || {};
-  el.querySelector("#p-labs").innerHTML = Object.keys(labs).length ? `<table class="tbl"><tr><th>Test</th><th>Latest</th><th>Normal</th></tr>${Object.entries(labs).map(([k, x]) => `<tr><td>${NAMES[k] || k}</td><td>${typeof x === "number" ? x.toFixed(2).replace(/\.?0+$/, "") : x} <span class="muted">${UNITS[k] || ""}</span></td><td>${NORMAL[k] ? `${NORMAL[k][0]}–${NORMAL[k][1]}` : ""}</td></tr>`).join("")}</table>`
+  el.querySelector("#p-labs").innerHTML = Object.keys(labs).length ? `<table class="tbl"><tr><th>Test</th><th>Latest</th><th>Normal</th></tr>${Object.entries(labs).map(([k, x]) => `<tr><td>${NAMES[k] || k}</td><td>${k === "FiO2" ? `${Math.round(x * 100)}% oxygen` : typeof x === "number" ? x.toFixed(2).replace(/\.?0+$/, "") : x} <span class="muted">${UNITS[k] || ""}</span></td><td>${NORMAL[k] ? `${NORMAL[k][0]}–${NORMAL[k][1]}` : ""}</td></tr>`).join("")}</table>`
     : `<p class="muted">No lab results yet this stay.</p>`;
-  el.querySelector("#p-events").innerHTML = (st.events || []).slice().reverse().map((e) => `<div class="ev"><span class="muted">ICU h ${e.icu_hour}</span> <b>${esc(e.kind)}</b> ${esc(e.text)}</div>`).join("") || `<p class="muted">Nothing yet.</p>`;
+  timeline(el, st);
+  const al = Object.values(S.alerts).find((a) => a.bed === bed && a.status !== "RESOLVED");
+  const rep = S.reports.find((r) => r.bed === bed);
+  el.querySelector("#p-glance").innerHTML = `<ul class="plain glance">
+      <li><b>Alert:</b> ${al ? `<span class="tag ${al.level === "SEPSIS RISK" ? "warn" : "bad"}">${al.level}</span> ${al.status.toLowerCase()}, with ${al.notified} · <a href="#/alerts">open alerts</a>` : "none open"}</li>
+      <li><b>Main reasons for the risk:</b><ul>${f.slice(0, 3).map((x) => `<li>${esc(x.text)}</li>`).join("") || "<li>none stand out</li>"}</ul>
+        <a href="#" data-go="why">see the full explanation</a></li>
+      <li><b>Trend:</b> ${st.rising ? "risk climbing against this patient's own past" : "no sustained rise"}</li>
+      <li><b>Latest report:</b> ${rep ? `<a href="#/report/${rep.id}">${rep.id}</a> (ICU h ${rep.icu_hour}, ${esc(rep.trigger || "on request")})` : "none yet"}</li></ul>`;
   const reps = S.reports.filter((r) => r.bed === bed).slice(0, 6);
   el.querySelector("#p-reports").innerHTML = reps.length ? reps.map((r) => `<a class="replink ${r.level}" href="#/report/${r.id}"><b>${r.id}</b> ICU h ${r.icu_hour} · <b>why written:</b> ${esc(r.trigger || "on request")}<div class="small">${esc(r.headline)}</div></a>`).join("") : `<p class="muted">No reports yet.</p>`;
+}
+
+
+function timeline(el, st) {
+  const all = st.events || [], now = st.hour ?? 0;
+  const from = tlRange === "all" ? -Infinity : now - +tlRange;
+  const ev = all.filter((e) => tlKinds.has(e.kind) && e.icu_hour >= from);
+  // the track: one row per kind, a mark at each ICU hour something happened
+  const lo = tlRange === "all" ? 0 : Math.max(0, now - +tlRange), hi = Math.max(now, lo + 1);
+  const W = 900, L = 130, rowH = 22, kinds = KINDS.filter(([k]) => tlKinds.has(k));
+  const x = (h) => L + ((h - lo) / (hi - lo)) * (W - L - 20), H = kinds.length * rowH + 30;
+  let svg = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="timeline">`;
+  kinds.forEach(([k, label, c], i) => {
+    const y = 10 + i * rowH;
+    svg += `<text class="lbl" x="${L - 8}" y="${y + 9}" text-anchor="end">${label}</text><line class="grid" x1="${L}" x2="${W - 20}" y1="${y + 5}" y2="${y + 5}"/>`;
+    all.filter((e) => e.kind === k && e.icu_hour >= lo).forEach((e) => { svg += `<circle cx="${x(e.icu_hour)}" cy="${y + 5}" r="5" fill="${c}"><title>ICU h ${e.icu_hour}: ${esc(e.text)}</title></circle>`; });
+  });
+  const step = Math.max(1, Math.ceil((hi - lo) / 12));
+  for (let h = Math.ceil(lo); h <= hi; h += step) svg += `<text class="tick" x="${x(h)}" y="${H - 4}" text-anchor="middle">${h}</text>`;
+  el.querySelector("#p-track").innerHTML = kinds.length ? svg + `</svg><div class="muted small" style="text-align:center">ICU hour · hover a dot for details</div>` : "";
+  // the list, newest first, optionally folding runs of the same kind into one line
+  const rows = [];
+  ev.slice().reverse().forEach((e) => {
+    const last = rows[rows.length - 1];
+    if (tlGroup && last && last.kind === e.kind && last.text === e.text) { last.n++; last.first = e.icu_hour; return; }
+    rows.push({ ...e, n: 1, first: e.icu_hour });
+  });
+  el.querySelector("#p-events").innerHTML = rows.length ? `<div class="tl">${rows.map((r) => `<div class="tl-row"><i style="background:${COLOR[r.kind] || "#999"}"></i>
+      <span class="tl-h">ICU h ${r.n > 1 ? `${r.first}–${r.icu_hour}` : r.icu_hour}</span><b>${esc(r.kind)}</b> ${esc(r.text)}${r.n > 1 ? ` <span class="muted">×${r.n}</span>` : ""}</div>`).join("")}</div>`
+    : `<p class="muted">No events match these filters.</p>`;
 }
