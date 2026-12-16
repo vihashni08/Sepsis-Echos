@@ -111,6 +111,14 @@ def status_of(key: str, x: float) -> str:
     return "low" if x < lo else "high" if x > hi else "normal"
 
 
+AVERAGE_RISK = 0.011   # share of ICU hours that fall within 6 h of a sepsis diagnosis in PhysioNet 2019
+
+
+def times_average(risk: float) -> str:
+    x = risk / AVERAGE_RISK
+    return f"{x:.0f}×" if x >= 1.95 else f"{x:.1f}×"
+
+
 def ward_status(news: int, above_line: bool, rising: bool, single_red: bool) -> str:
     """Same rule as the dashboard's bed cards."""
     if news >= 7 or (above_line and news >= 5):
@@ -147,7 +155,8 @@ class CarePlanner(Agent):
         v, when = b["latest"]["values"], b["latest"]["measured_hour"]
         now_h = hist[-1]["hour"]
         news = b.get("news2") or {"total": 0, "parts": {}}
-        reds = [F.NAMES[k] for k, p in news["parts"].items() if p == 3]
+        reds = [{"ACVPU": "consciousness", "Oxygen": "supplemental oxygen"}.get(k) or F.NAMES[k]
+                for k, p in news["parts"].items() if p == 3]
         band = news2_band(news["total"], bool(reds))
         risk, line = b.get("risk"), b.get("alert_line")
         above = risk is not None and line is not None and risk >= line
@@ -155,13 +164,20 @@ class CarePlanner(Agent):
         # --- scores
         news_rows = [{"parameter": F.NAMES[k], "value": f"{fmt(v[k], k)} {F.UNITS[k]}" if k in v else "no reading",
                       "points": news["parts"].get(k, 0), "bands": NEWS2_BANDS[k]} for k in ["Resp", "O2Sat", "SBP", "HR", "Temp"]]
-        news_rows += [{"parameter": "Supplemental oxygen", "value": "not recorded", "points": None, "bands": "air: 0 · oxygen: 2"},
-                      {"parameter": "Consciousness (ACVPU)", "value": "not recorded", "points": None, "bands": "alert: 0 · other: 3"}]
+        obs = b.get("observed") or {}
+        news_rows += [{"parameter": "Supplemental oxygen",
+                       "value": ("on oxygen" if obs["Oxygen"] else "room air") if "Oxygen" in obs else "not recorded",
+                       "points": news["parts"].get("Oxygen"), "bands": "air: 0 · oxygen: 2"},
+                      {"parameter": "Consciousness (ACVPU)",
+                       "value": ("not alert (C, V, P or U)" if obs["ACVPU"] else "alert") if "ACVPU" in obs else "not recorded",
+                       "points": news["parts"].get("ACVPU"), "bands": "alert: 0 · other: 3"}]
         q_rows = [{"criterion": "Respiratory rate 22/min or more", "value": f"{fmt(v['Resp'], 'Resp')} /min" if "Resp" in v else "–",
                    "met": bool(v.get("Resp", 0) >= 22)},
                   {"criterion": "Systolic BP 100 mmHg or less", "value": f"{fmt(v['SBP'], 'SBP')} mmHg" if "SBP" in v else "–",
                    "met": bool(v.get("SBP", 999) <= 100)},
-                  {"criterion": "Altered mental state", "value": "not recorded", "met": None}]
+                  {"criterion": "Altered mental state",
+                   "value": ("not alert" if obs["ACVPU"] else "alert") if "ACVPU" in obs else "not recorded",
+                   "met": bool(obs["ACVPU"]) if "ACVPU" in obs else None}]
         qsofa = sum(1 for r in q_rows if r["met"])
         sofa = sofa_table(v)
 
@@ -248,9 +264,9 @@ class CarePlanner(Agent):
         level = ("critical" if band["level"] == "high" or (above and band["level"] == "medium") else
                  "high" if above or band["level"] == "medium" else
                  "watch" if b.get("rising") or band["level"] == "low-medium" else "stable")
-        headline = (f"Sepsis risk {risk:.1%} ({'above' if above else 'below'} the {line:.1%} alert line); "
-                    f"NEWS2 {news['total']}, {band['band'].split(' (')[0].lower()}" if risk is not None else
-                    f"NEWS2 {news['total']}, {band['band'].split(' (')[0].lower()}")
+        news_txt = f"NEWS2 {news['total']} ({band['band'].split(' (')[0].lower()} band)"
+        headline = (f"Sepsis risk {risk:.1%}, {times_average(risk)} an average ICU patient, "
+                    f"{'above' if above else 'below'} the {line:.1%} alert line; {news_txt}" if risk is not None else news_txt)
         points = []
         if above:
             top = ((b.get("why") or {}).get("factors") or [{}])[0].get("label", "n/a")

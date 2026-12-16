@@ -33,6 +33,9 @@ export function render(el, params) {
         <form id="p-form" class="form-grid">
           ${["HR", "O2Sat", "Resp", "SBP", "Temp"].map((k) => `<label>${NAMES[k]} <input name="${k}" type="number" step="${k === "Temp" ? 0.1 : 1}" placeholder="${UNITS[k]}"></label>`).join("")}
           <label>Lactate <input name="Lactate" type="number" step="0.1" placeholder="mmol/L"></label>
+          <label>Consciousness (ACVPU) <select name="ACVPU"><option value="">not checked</option><option value="0">Alert</option>
+            <option value="1">New confusion</option><option value="1">Responds to voice</option><option value="1">Responds to pain</option><option value="1">Unresponsive</option></select></label>
+          <label>Oxygen <select name="Oxygen"><option value="">not checked</option><option value="0">Room air</option><option value="1">On oxygen</option></select></label>
           <button class="primary" type="submit">Send reading</button>
         </form>
         <h3 style="margin-top:18px">Decision reports</h3><div id="p-reports"></div>
@@ -91,5 +94,5 @@ export function update(el, params, ev) {
     : `<p class="muted">No lab results yet this stay.</p>`;
   el.querySelector("#p-events").innerHTML = (st.events || []).slice().reverse().map((e) => `<div class="ev"><span class="muted">ICU h ${e.icu_hour}</span> <b>${esc(e.kind)}</b> ${esc(e.text)}</div>`).join("") || `<p class="muted">Nothing yet.</p>`;
   const reps = S.reports.filter((r) => r.bed === bed).slice(0, 6);
-  el.querySelector("#p-reports").innerHTML = reps.length ? reps.map((r) => `<a class="replink ${r.level}" href="#/report/${r.id}"><b>${r.id}</b> ICU h ${r.icu_hour} · ${esc(r.headline)}</a>`).join("") : `<p class="muted">No reports yet.</p>`;
+  el.querySelector("#p-reports").innerHTML = reps.length ? reps.map((r) => `<a class="replink ${r.level}" href="#/report/${r.id}"><b>${r.id}</b> ICU h ${r.icu_hour} · <b>why written:</b> ${esc(r.trigger || "on request")}<div class="small">${esc(r.headline)}</div></a>`).join("") : `<p class="muted">No reports yet.</p>`;
 }

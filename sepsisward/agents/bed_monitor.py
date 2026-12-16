@@ -35,13 +35,28 @@ CHECK_DUE_H = 8                    # a bed not checked for 8 hours bids 1.0 on t
 SMOOTH_S = 5                       # NEWS2 uses the median of the last 5 one-second readings
 MEANINGFUL = {"HR": 10, "O2Sat": 3, "Resp": 4, "SBP": 15, "DBP": 10, "Temp": 0.5}   # change that earns a fresh risk
 RECHECK_COOLDOWN_S = 5
+CLEAR_AFTER_H = 2             # back under every threshold this many ICU hours -> tell the Alert agent it can close
 AUTO_REPORT_EVERY_H = 4       # automatic reports for one bed: at most one per 4 ICU hours unless it gets worse
 
 
-def news2_now(values: dict) -> dict:
+EXTRA = {"ACVPU": "consciousness", "Oxygen": "supplemental oxygen"}   # NEWS2 parts only a nurse can record
+
+
+def news2_now(values: dict, observed: dict | None = None) -> dict:
+    """NEWS2 from the vital signs, plus consciousness and oxygen when a nurse has recorded them
+    (observed: {"ACVPU": 0 alert / 1 not alert, "Oxygen": 0 air / 1 on oxygen})."""
     one = pd.DataFrame([{v: values.get(v, np.nan) for v in F.VITALS}])
     parts = {k: int(v[0]) for k, v in F.news2_parts(one).items()}
+    observed = observed or {}
+    if "ACVPU" in observed:
+        parts["ACVPU"] = 3 if observed["ACVPU"] else 0
+    if "Oxygen" in observed:
+        parts["Oxygen"] = 2 if observed["Oxygen"] else 0
     return {"total": sum(parts.values()), "parts": parts}
+
+
+def name_of(k: str) -> str:
+    return EXTRA.get(k) or F.NAMES[k]
 
 
 def _ok(x) -> bool:
@@ -97,6 +112,8 @@ class BedMonitor(Agent):
         elif msg.kind == "report_request":
             self.ask_for_report(reason=msg.body.get("why", "requested from the dashboard"), auto=False)
         elif msg.kind == "stay_end":
+            self.send("alert_agent", "all_clear", {"bed": self.bed, "why": "stay ended"},
+                      reason=f"{self.bed}'s patient has left; any open alert for them is closed.")
             self.send("coordinator", "outcome", {"bed": self.bed, "septic": msg.body["septic"],
                                                  "triggers": m["triggers_checked"]},
                       reason=f"{self.bed}'s stay ended: {'sepsis was diagnosed' if msg.body['septic'] else 'no sepsis'}.")
@@ -134,8 +151,10 @@ class BedMonitor(Agent):
                     self.window[v].append(x)
             elif v in F.LABS and _ok(x):
                 m["labs"][v] = x
+            elif v in EXTRA and _ok(x):
+                m.setdefault("observed", {})[v] = int(x)
         m["live"] = {v: float(np.median(w)) for v, w in self.window.items() if w}
-        m["news2"] = news2_now(m["live"])
+        m["news2"] = news2_now(m["live"], m.get("observed"))
         self.live_series.append({"t": time.time(), **{v: values.get(v) for v in F.VITALS}})
         self.check_news2(sent_at)
         if sent_at:
@@ -152,7 +171,7 @@ class BedMonitor(Agent):
         """RCP chart 4, a fixed rule: 7+ emergency, 5-6 urgent, a single 3 = nurse check (bid)."""
         m = self.memory
         total = m["news2"]["total"]
-        reds = [F.NAMES[k] for k, p in m["news2"]["parts"].items() if p == 3]
+        reds = [name_of(k) for k, p in m["news2"]["parts"].items() if p == 3]
         level = 3 if total >= 7 else 2 if total >= 5 else 1 if reds else 0
         if level >= 2 and level > m["level"]:
             kind = "emergency (NEWS2 7 or more)" if level == 3 else "urgent (NEWS2 5 or 6)"
@@ -163,7 +182,8 @@ class BedMonitor(Agent):
                       reason=f"NEWS2 {total} on {self.bed}: {kind}{red_words}. Fixed rule, alerting now"
                              f"{f' ({detect_ms:.0f} ms after the reading left the monitor)' if detect_ms is not None else ''}.")
             self.event("NEWS2 alert", f"NEWS2 {total}: {kind}{red_words}")
-            self.ask_for_report(reason=f"NEWS2 {total}", severity=level)
+            m["alert_open"], m["clear_since"] = True, None
+            self.ask_for_report(reason=f"NEWS2 reached {total}", severity=level)
         elif level == 1 and m["level"] == 0:
             self.send("coordinator", "note", {"bed": self.bed, "event": "single red"},
                       reason=f"{self.bed}: {', '.join(reds)} in the NEWS2 red zone (single score of 3). By the RCP "
@@ -212,8 +232,28 @@ class BedMonitor(Agent):
             self.send("alert_agent", "risk_alert", {"bed": self.bed, "risk": r["risk"], "alert_line": r["alert_line"]},
                       reason=f"{self.bed}'s sepsis risk {r['risk']:.1%} crossed the alert line ({r['alert_line']:.1%}). {top}")
             self.event("sepsis risk alert", f"Risk {r['risk']:.1%} crossed the alert line")
+            m["alert_open"], m["clear_since"] = True, None
             self.ask_for_report(reason="risk crossed the alert line", severity=2)
+        if not r.get("provisional"):
+            self.check_all_clear()
         self.publish(force=True)
+
+    def check_all_clear(self) -> None:
+        """If this bed alerted but has now been under every threshold for CLEAR_AFTER_H ICU hours, say so."""
+        m = self.memory
+        if not m.get("alert_open") or not m["history"]:
+            return
+        hour = m["history"][-1]["hour"]
+        if m["level"] >= 2 or m["above_line"]:
+            m["clear_since"] = None
+            return
+        m["clear_since"] = hour if m.get("clear_since") is None else m["clear_since"]
+        if hour - m["clear_since"] >= CLEAR_AFTER_H:
+            m["alert_open"] = False
+            self.send("alert_agent", "all_clear", {"bed": self.bed, "why": "improved"},
+                      reason=f"{self.bed} has been under every alert threshold for {CLEAR_AFTER_H} ICU hours "
+                             f"(NEWS2 {m['news2']['total']}, risk {m['risk']:.1%}); its alert can close.")
+            self.event("all clear", f"Under all thresholds for {CLEAR_AFTER_H} h: alert closed")
 
     def bid(self, hour: int) -> None:
         m = self.memory
@@ -244,7 +284,7 @@ class BedMonitor(Agent):
         return {"bed": self.bed, "patient": m["patient"], "age": m.get("age"), "sex": m.get("sex"),
                 "history": m["history"], "risk": m["risk"], "alert_line": m["alert_line"], "why": m["why"],
                 "what_if": m["what_if"], "news2": m["news2"], "rising": m["rising"], "cusum": m["cusum"],
-                "risk_logits": m["risk_logits"], "risk_hours": m["risk_hours"], "level": m["level"],
+                "risk_logits": m["risk_logits"], "risk_hours": m["risk_hours"], "level": m["level"], "observed": m.get("observed", {}),
                 "latest": {"values": latest, "measured_hour": m["measured_hour"]},
                 "events": m["events"], "last_check_hour": m["last_check_hour"]}
 

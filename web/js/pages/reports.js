@@ -21,7 +21,7 @@ export function update(el, params, ev, page) {
   }
   const box = el.querySelector("#r-list");
   if (!box) return;
-  box.innerHTML = S.reports.length ? `<table class="tbl"><tr><th>Report</th><th>Bed</th><th>ICU hour</th><th>Created</th><th>Status</th><th>Summary</th><th>Trigger</th><th>Sign-off</th></tr>
+  box.innerHTML = S.reports.length ? `<table class="tbl"><tr><th>Report</th><th>Bed</th><th>ICU hour</th><th>Created</th><th>Status</th><th>Summary</th><th>Why written</th><th>Sign-off</th></tr>
     ${S.reports.map((r) => `<tr><td><a href="#/report/${r.id}"><b>${r.id}</b></a></td><td>${r.bed === "WARD" ? "Whole ward" : r.bed}</td><td>${r.icu_hour ?? "–"}</td>
       <td>${clockTime(r.created)}</td><td>${r.level ? `<span class="status ${r.level}">${r.level}</span>` : `<span class="tag">handover</span>`}</td>
       <td>${esc(r.headline)}</td><td class="small">${esc(r.trigger || "")}</td><td>${r.decision ? (r.decision.agree ? "accepted" : "overridden") : (r.kind === "patient" ? '<span class="muted">pending</span>' : "")}</td></tr>`).join("")}</table>`

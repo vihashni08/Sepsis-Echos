@@ -1,0 +1,85 @@
+{
+ "honest_warning": {
+  "definition": "Septic patients already alerting in their first 3 ICU hours are set aside (sick on arrival). For the rest: warned = alert on in the 12 h before diagnosis; hours of warning = diagnosis hour minus the hour that alert switched on (no cap).",
+  "Model, ward line (0.25 false alerts/day)": {
+   "septic_patients": 2185,
+   "alerting_on_arrival_share": 0.24988558352402745,
+   "not_alerting_on_arrival": 1639,
+   "of_those_warned": 0.5857230018303844,
+   "of_those_warned_3h_or_more_before": 0.5118974984746797,
+   "median_hours_of_warning": 14.5,
+   "false_alerts_per_patient_day": 0.233658394723805
+  },
+  "Model at NEWS2>=5's false-alarm rate": {
+   "septic_patients": 2185,
+   "alerting_on_arrival_share": 0.8892448512585812,
+   "not_alerting_on_arrival": 242,
+   "of_those_warned": 0.8140495867768595,
+   "of_those_warned_3h_or_more_before": 0.743801652892562,
+   "median_hours_of_warning": 22.0,
+   "false_alerts_per_patient_day": 1.2191658105368994
+  },
+  "NEWS2 >= 5": {
+   "septic_patients": 2185,
+   "alerting_on_arrival_share": 0.23661327231121282,
+   "not_alerting_on_arrival": 1668,
+   "of_those_warned": 0.5467625899280576,
+   "of_those_warned_3h_or_more_before": 0.3776978417266187,
+   "median_hours_of_warning": 4.0,
+   "false_alerts_per_patient_day": 1.2214981856868743
+  },
+  "NEWS2 >= 7": {
+   "septic_patients": 2185,
+   "alerting_on_arrival_share": 0.08649885583524028,
+   "not_alerting_on_arrival": 1996,
+   "of_those_warned": 0.250501002004008,
+   "of_those_warned_3h_or_more_before": 0.17585170340681364,
+   "median_hours_of_warning": 4.0,
+   "false_alerts_per_patient_day": 0.347330994138373
+  }
+ },
+ "external": {
+  "train A -> test B": {
+   "train_patients": 20176,
+   "test_patients": 19838,
+   "model": {
+    "roc_auc": 0.7774436837438004,
+    "roc_auc_ci95": [
+     0.7663122501875508,
+     0.7902040174980103
+    ],
+    "pr_auc": 0.0396826737033997,
+    "pr_auc_ci95": [
+     0.035163363586151825,
+     0.045284426750915235
+    ]
+   },
+   "news2": {
+    "roc_auc": 0.6283569647528536,
+    "pr_auc": 0.01603489351337786
+   },
+   "positive_hour_share": 0.009018126687324619
+  },
+  "train B -> test A": {
+   "train_patients": 19838,
+   "test_patients": 20176,
+   "model": {
+    "roc_auc": 0.7588531112890169,
+    "roc_auc_ci95": [
+     0.7478142699058075,
+     0.767228032755302
+    ],
+    "pr_auc": 0.05319883024128953,
+    "pr_auc_ci95": [
+     0.04903663034187206,
+     0.05775229147016212
+    ]
+   },
+   "news2": {
+    "roc_auc": 0.6000236696356398,
+    "pr_auc": 0.019587896026540957
+   },
+   "positive_hour_share": 0.013693856794403134
+  }
+ }
+}

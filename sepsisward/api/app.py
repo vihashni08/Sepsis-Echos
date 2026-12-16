@@ -169,7 +169,7 @@ async def kill(name: str):
 # ---- reports -------------------------------------------------------------------------------------------------------------
 @app.post("/api/report/{bed}")
 async def request_report(bed: str):
-    rt.bus.send(Message(sender="dashboard", to=f"monitor_{bed}", kind="report_request", body={"why": "requested by a doctor"},
+    rt.bus.send(Message(sender="dashboard", to=f"monitor_{bed}", kind="report_request", body={"why": "requested on screen by a clinician"},
                         reason=f"Doctor asked for a decision report on {bed}."))
     return {"ok": True}
 
@@ -237,7 +237,7 @@ async def decide(report_id: str, d: Decision):
 @app.get("/api/performance")
 async def performance():
     out = {}
-    for name in ("model_results", "curves"):
+    for name in ("model_results", "curves", "validation_more"):
         p = ROOT / "reports" / f"{name}.json"
         out[name] = json.loads(p.read_text()) if p.exists() else None
     out["alert_line"] = rt.model.alert_line

@@ -5,6 +5,8 @@ Each alert goes to the bedside nurse first. If nobody acknowledges it in time it
     nurse -> doctor -> rapid response team (RRT)
 It checks its timers every second, even when no message arrives (on_idle), so an ignored alert cannot be forgotten.
 Status: NEW -> ACKNOWLEDGED -> RESOLVED, or ESCALATED along the way.
+One alert per bed: repeats update it; a more serious trigger upgrades it and sounds it again.
+It closes by itself when the Bed Monitor reports the patient has been under every threshold for 2 ICU hours.
 """
 from __future__ import annotations
 
@@ -14,6 +16,7 @@ from sepsisward.agents.base import Agent
 from sepsisward.agents.bus import Message
 
 LADDER = ["bedside nurse", "doctor on call", "rapid response team"]
+SEVERITY = {"SEPSIS RISK": 1, "URGENT": 2, "EMERGENCY": 3}
 ESCALATE_AFTER_S = 30          # real seconds before climbing one step (short so it shows in a demo)
 
 
@@ -24,14 +27,28 @@ class AlertAgent(Agent):
         return {"next_id": 1, "open": {}, "tasks": []}
 
     def new_alert(self, bed: str, level: str, reason: str, data: dict, start_step: int = 0) -> None:
+        """One alert per bed. A new trigger for a bed that already has an alert updates that alert; it only
+        re-sounds (back to NEW) if it is more serious than what staff have already seen."""
         m = self.memory
-        # one open alert per bed and level: a repeat updates it instead of flooding the staff
         for a in m["open"].values():
-            if a["bed"] == bed and a["level"] == level and a["status"] in ("NEW", "ESCALATED"):
-                a["reason"], a["data"] = reason, data
-                self.save(a)
-                return
-        a = {"id": m["next_id"], "bed": bed, "level": level, "reason": reason, "data": data, "status": "NEW",
+            if a["bed"] != bed:
+                continue
+            a["reasons"][level] = reason
+            a["data"] = data
+            if SEVERITY[level] > SEVERITY[a["level"]]:
+                a["level"], a["reason"] = level, reason
+                a["status"], a["since"] = "NEW", time.time()
+                a["step"] = max(a["step"], start_step)
+                a["notified"] = LADDER[a["step"]]
+                a["history"].append(f"upgraded to {level}: sent to {a['notified']}")
+                self.send("dashboard", "alert", {"alert_id": a["id"], "bed": bed, "level": level, "to": a["notified"]},
+                          reason=f"{bed}'s alert upgraded to {level}: {reason}")
+            else:
+                a["repeats"] = a.get("repeats", 0) + 1
+            self.save(a)
+            return
+        a = {"id": m["next_id"], "bed": bed, "level": level, "reason": reason, "reasons": {level: reason},
+             "data": data, "status": "NEW", "repeats": 0,
              "step": start_step, "notified": LADDER[start_step], "since": time.time(), "created": time.time(),
              "ward_hour": self.bus.clock_hour, "history": [f"sent to {LADDER[start_step]}"],
              # time from the reading leaving the bedside monitor to this alert existing, in milliseconds
@@ -40,6 +57,12 @@ class AlertAgent(Agent):
         m["open"][str(a["id"])] = a
         self.send("dashboard", "alert", {"alert_id": a["id"], "bed": bed, "level": level, "to": LADDER[start_step]},
                   reason=f"{level} alert for {bed} sent to the {LADDER[start_step]}: {reason}")
+        self.save(a)
+
+    def close(self, a: dict, how: str, by: str) -> None:
+        a["status"], a["closed_how"] = "RESOLVED", how
+        a["history"].append(f"resolved ({how}) by {by}")
+        self.memory["open"].pop(str(a["id"]), None)
         self.save(a)
 
     def save(self, a: dict) -> None:
@@ -59,16 +82,20 @@ class AlertAgent(Agent):
             task = {"bed": b["bed"], "hour": b["hour"], "why": b["why"]}
             self.memory["tasks"] = (self.memory["tasks"] + [task])[-50:]
             self.bus.emit({"type": "task", "task": task})
+        elif msg.kind == "all_clear":
+            for a in [a for a in self.memory["open"].values() if a["bed"] == b["bed"]]:
+                self.close(a, "patient improved" if b.get("why") == "improved" else "patient left", "the Bed Monitor")
         elif msg.kind in ("ack", "resolve"):
             a = self.memory["open"].get(str(b["alert_id"]))
             if a:
-                if a["status"] in ("NEW", "ESCALATED") and msg.kind in ("ack", "resolve"):
+                if a["status"] in ("NEW", "ESCALATED") and "response_s" not in a:
                     a["response_s"] = round(time.time() - a["created"], 1)
-                a["status"] = "ACKNOWLEDGED" if msg.kind == "ack" else "RESOLVED"
-                a["history"].append(f"{a['status'].lower()} by {b.get('by', 'staff')}")
                 if msg.kind == "resolve":
-                    self.memory["open"].pop(str(b["alert_id"]))
-                self.save(a)
+                    self.close(a, "by staff", b.get("by", "staff"))
+                else:
+                    a["status"] = "ACKNOWLEDGED"
+                    a["history"].append(f"acknowledged by {b.get('by', 'staff')}")
+                    self.save(a)
         self.remember()
 
     async def on_idle(self) -> None:
