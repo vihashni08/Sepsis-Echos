@@ -1,7 +1,67 @@
-.venv/
-data/
-models/
-__pycache__/
-*.pyc
+# ---------------------------------------------------------------
+# Sepsis-Echos: files that must never go to GitHub
+# ---------------------------------------------------------------
+
+# --- Secrets and private settings (never commit these) ---------
+.env
+.env.*
+!.env.example
+*.env
+secrets/
+secret*.json
+credentials*.json
+*credentials*
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+*.token
+config.local.*
+settings.local.*
+.claude/settings.local.json
+
+# --- Patient data and run-time logs ----------------------------
+# The full PhysioNet download and the tables built from it are large
+# (about 40,000 files / 100+ MB). Anyone can re-create them with
+# scripts/download_data.py. Only the small ward replay pool is kept.
+data/*
+!data/ward_pool.parquet
+# Ward message log, alerts, reports and clinician sign-offs from a run
 *.sqlite
+*.sqlite3
+*.db
+*.db-journal
+# Downloaded PDF reports and exports
+exports/
+*.log
+
+# --- Python ------------------------------------------------------
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.ipynb_checkpoints/
+
+# --- Editors and operating systems --------------------------------
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- Tools used while testing the dashboard ------------------------
+node_modules/
+screens/
+*.tmp
